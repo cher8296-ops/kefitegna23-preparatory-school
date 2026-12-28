@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 const worker = readFileSync("worker/index.js", "utf8");
 const migration = readFileSync("migrations/0006_assessment_quality_and_accessibility.sql", "utf8");
+const integrityMigration = readFileSync("migrations/0008_moderation_content_integrity.sql", "utf8");
 
 for (const token of [
   "exam_blueprints", "exam_blueprint_sections", "exam_accommodations",
@@ -30,6 +31,6 @@ assert.match(worker, /Blueprint mismatch for topic/);
 assert.match(worker, /results_release_mode/);
 assert.match(worker, /question_order_json/);
 
-assert.match(migration, /content_checksum TEXT/);
+assert.match(integrityMigration, /content_checksum TEXT/);
 assert.match(worker, /assessmentContentChecksum/);
 assert.match(worker, /Independent approval for the current, unchanged examination content/);
