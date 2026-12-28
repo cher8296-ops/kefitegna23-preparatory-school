@@ -46,7 +46,7 @@ if(u.pathname==="/api/admin/role-assignments"&&req.method==="POST"){
  await audit(env,user,"role_assigned",b.user_id);
  return json({created:true,id},201);
 }
-const roleDelete=u.pathname.match(/^\\/api\\/admin\\/role-assignments\\/([^/]+)$/);
+const roleDelete=u.pathname.match(new RegExp("^/api/admin/role-assignments/([^/]+)$"));
 if(roleDelete&&req.method==="DELETE"){
  if(user.role!=="admin")return json({error:"System administrator access required"},403);
  const r=await env.DB.prepare("UPDATE role_assignments SET active=0 WHERE id=? AND active=1").bind(roleDelete[1]).run();
@@ -60,7 +60,7 @@ if(u.pathname==="/api/admin/audit-logs"&&req.method==="GET"){
  const r=await env.DB.prepare("SELECT l.id,l.action,l.target_id,l.created_at,u.username AS actor_username,u.full_name AS actor_name FROM audit_logs l LEFT JOIN users u ON u.id=l.actor_id ORDER BY l.created_at DESC LIMIT ?").bind(limit).all();
  return json({logs:r.results});
 }
-const deactivate=u.pathname.match(/^\\/api\\/admin\\/users\\/([^/]+)\\/(deactivate|activate)$/);
+const deactivate=u.pathname.match(new RegExp("^/api/admin/users/([^/]+)/(deactivate|activate)$"));
 if(deactivate&&req.method==="POST"){
  if(user.role!=="admin"&&!await hasAssignedRole(env,user,"portal_manager","school",null))return json({error:"Portal administrator access required"},403);
  if(deactivate[1]===user.id)return json({error:"You cannot deactivate your own signed-in account"},400);
