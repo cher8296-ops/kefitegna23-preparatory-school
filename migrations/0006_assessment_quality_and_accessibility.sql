@@ -8,6 +8,7 @@ ALTER TABLE questions ADD COLUMN topic TEXT NOT NULL DEFAULT '';
 ALTER TABLE questions ADD COLUMN cognitive_level TEXT NOT NULL DEFAULT 'understand' CHECK(cognitive_level IN ('remember','understand','apply','analyze','evaluate','create'));
 ALTER TABLE questions ADD COLUMN response_config_json TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE attempts ADD COLUMN accommodation_minutes INTEGER NOT NULL DEFAULT 0 CHECK(accommodation_minutes BETWEEN 0 AND 120);
+ALTER TABLE attempts ADD COLUMN question_order_json TEXT NOT NULL DEFAULT '[]';
 
 CREATE TABLE IF NOT EXISTS exam_blueprint_sections (
   id TEXT PRIMARY KEY,
