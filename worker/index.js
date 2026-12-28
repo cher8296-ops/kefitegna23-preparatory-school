@@ -20,6 +20,25 @@ async function canManageExams(env,user){
 async function canManageUsers(env,user){
  return user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
 }
+async function finalizeExpiredAttempts(env){
+ const now=Math.floor(Date.now()/1000);
+ const expired=await env.DB.prepare("SELECT id,exam_id,answers_json FROM attempts WHERE status='in_progress' AND expires_at<=? ORDER BY expires_at LIMIT 500").bind(now).all();
+ let finalized=0;
+ for(const a of expired.results){
+  let answers={};
+  try{const parsed=JSON.parse(a.answers_json||"{}");if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))answers=parsed;}catch{}
+  const questions=await env.DB.prepare("SELECT id,question_type,correct_answer,points FROM questions WHERE exam_id=?").bind(a.exam_id).all();
+  let score=0,manual=false;
+  const validIds=new Set(questions.results.map(q=>q.id));
+  for(const key of Object.keys(answers))if(!validIds.has(key)||typeof answers[key]!=="string"||answers[key].length>5000)delete answers[key];
+  for(const q of questions.results){if(q.question_type==="short_answer"){manual=true;continue;}if(String(answers[q.id]??"").trim().toLowerCase()===String(q.correct_answer??"").trim().toLowerCase())score+=Number(q.points)||0;}
+  const status=manual?"submitted":"graded";
+  const result=await env.DB.prepare("UPDATE attempts SET answers_json=?,score=?,submitted_at=?,status=? WHERE id=? AND status='in_progress' AND expires_at<=?").bind(JSON.stringify(answers),score,now,status,a.id,now).run();
+  if(result.meta.changes){finalized++;await audit(env,null,"exam_auto_submitted",a.exam_id);}
+ }
+ return finalized;
+}
+
 export default {async fetch(req,env){const u=new URL(req.url);if(!u.pathname.startsWith("/api/")){if(env.ASSETS){if(u.pathname==="/")return env.ASSETS.fetch(new Request(new URL("/index.html",req.url),req));if(u.pathname==="/portal")return env.ASSETS.fetch(new Request(new URL("/portal.html",req.url),req));return env.ASSETS.fetch(req)}return new Response("Assets binding missing",{status:503})}if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Methods":"GET,POST,OPTIONS","Access-Control-Allow-Headers":"Content-Type"}});const origin=req.headers.get("Origin");if(origin){const expected=new URL(env.APP_ORIGIN||u.origin).origin;if(new URL(origin).origin!==expected)return json({error:"Origin not allowed"},403)}if(!["GET","HEAD","OPTIONS"].includes(req.method)&&u.pathname!=="/api/setup/admin"&&!origin)return json({error:"Origin header required for this action"},403);try{
 if(u.pathname==="/api/health"&&req.method==="GET")return json({status:"ok",service:"Kefitegna23 TMS API"});
 if(u.pathname==="/api/setup/admin"&&req.method==="POST"){const b=await body(req);if(!env.BOOTSTRAP_KEY||b?.bootstrap_key!==env.BOOTSTRAP_KEY)return json({error:"Invalid setup authorization"},403);const n=await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").first();if(n.n)return json({error:"Initial administrator already exists"},409);if(!b.username||!b.full_name||!b.password||b.password.length<12)return json({error:"Username, full name and password (12+ characters) required"},400);const id=uid();await env.DB.prepare("INSERT INTO users(id,username,full_name,email,role,password_hash) VALUES(?,?,?,?,'admin',?)").bind(id,b.username,b.full_name,b.email||null,await pwHash(b.password)).run();await audit(env,{id},"initial_admin_created",id);return json({created:true},201)}
@@ -185,4 +204,4 @@ if(pending){if(!["admin","teacher"].includes(user.role)&&!await hasAssignedRole(
 const grade=u.pathname.match(new RegExp("^/api/admin/attempts/([^/]+)/grade$"));
 if(grade&&req.method==="POST"){if(!["admin","teacher"].includes(user.role)&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Staff access required"},403);const a=await env.DB.prepare("SELECT a.*,e.created_by FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.id=? AND a.status='submitted'").bind(grade[1]).first();if(!a)return json({error:"Pending attempt not found"},404);if(user.role==="teacher"&&a.created_by!==user.id)return json({error:"You can only grade examinations you created"},403);const b=await body(req);if(!b||!b.marks||typeof b.marks!=="object"||Array.isArray(b.marks))return json({error:"Marks are required"},400);const qs=await env.DB.prepare("SELECT id,points FROM questions WHERE exam_id=? AND question_type='short_answer'").bind(a.exam_id).all();let manual=0;for(const q of qs.results){const m=Number(b.marks[q.id]);if(!Number.isFinite(m)||m<0||m>q.points)return json({error:"Every written answer needs a mark between 0 and its maximum points."},400);manual+=m}const score=Number(a.score||0)+manual;await env.DB.prepare("UPDATE attempts SET score=?,status='graded',graded_by=?,graded_at=?,teacher_feedback=? WHERE id=? AND status='submitted'").bind(score,user.id,Math.floor(Date.now()/1000),String(b.feedback||"").slice(0,1200),a.id).run();await audit(env,user,"written_answers_graded",a.id);return json({graded:true,score,max_score:a.max_score})}
 return json({error:"Route not found"},404)
-}catch(err){return json({error:"Internal server error"},500)}}};
+}catch(err){return json({error:"Internal server error"},500)}},async scheduled(controller,env,ctx){await finalizeExpiredAttempts(env)}};
