@@ -29,3 +29,7 @@ assert.match(worker, /Independent approval by an assessment moderator is require
 assert.match(worker, /Blueprint mismatch for topic/);
 assert.match(worker, /results_release_mode/);
 assert.match(worker, /question_order_json/);
+
+assert.match(migration, /content_checksum TEXT/);
+assert.match(worker, /assessmentContentChecksum/);
+assert.match(worker, /Independent approval for the current, unchanged examination content/);
