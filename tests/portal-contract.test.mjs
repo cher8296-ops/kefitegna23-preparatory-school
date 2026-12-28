@@ -27,3 +27,23 @@ assert.match(worker, /exam_auto_submit_held_for_answer_integrity/, "Malformed sa
 assert.match(worker, /Independent assessment reviewer access required/, "Appeal decisions must be separated from exam authors");
 assert.match(worker, /scoped_student\.grade=\? AND scoped_student\.section=\?/, "Section-scoped incident review must verify grade and section");
 assert.match(worker, /WHERE id=\? AND status='in_progress' AND expires_at<=\?/, "Scheduled expiry must atomically finalize only live expired attempts");
+
+for (const route of [
+  "/api/admin/blueprints",
+  "/api/admin/exams/:id/blueprint",
+  "/api/admin/exams/:id/accommodations",
+  "/api/admin/exams/:id/item-analysis",
+  "/api/admin/exams/:id/archive",
+  "/api/attempts/:id/feedback",
+  "/api/admin/appeal-history"
+]) assert.ok(worker.includes(route.split(":id")[0]), `Missing assessment workflow route: ${route}`);
+
+assert.match(worker, /secureShuffle/, "Question randomization must use a cryptographically secure shuffle");
+assert.match(worker, /question_order_json/, "Randomized question order must persist across resume");
+assert.match(worker, /extra_time_minutes/, "Candidate accommodations must be applied");
+assert.match(worker, /identity_check_required/, "Exams requiring identity checks must enforce proctor verification");
+assert.match(worker, /results_release_mode/, "Result release policy must be enforced");
+assert.match(worker, /exam_item_analysis/, "Item analysis must be persisted");
+assert.match(worker, /exam_archives/, "Exam archive snapshots must be persisted");
+assert.match(worker, /exam_appeal_history/, "Appeal decision history must be recorded");
+assert.match(worker, /exam_feedback/, "Candidate feedback must be stored");
