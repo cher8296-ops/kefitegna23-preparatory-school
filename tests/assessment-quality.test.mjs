@@ -25,7 +25,7 @@ assert.match(worker, /checksum/);
 
 assert.match(worker, /Independent assessment moderator access required/);
 assert.match(worker, /The examination author cannot moderate their own examination/);
-assert.match(worker, /Independent approval by an assessment moderator is required before publication/);
+assert.match(worker, /Independent approval for the current, unchanged examination content is required before publication/);
 assert.match(worker, /Blueprint mismatch for topic/);
 assert.match(worker, /results_release_mode/);
 assert.match(worker, /question_order_json/);
