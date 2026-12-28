@@ -58,7 +58,7 @@ if(u.pathname==="/api/admin/role-assignments"&&req.method==="POST"){
  if(!target||!target.active||target.role==="student")return json({error:"An active staff account is required"},404);
  if(b.scope_type==="exam"&&!await env.DB.prepare("SELECT id FROM exams WHERE id=?").bind(String(b.scope_id)).first())return json({error:"The selected examination does not exist"},404);
  if(b.scope_type==="grade"&&!await env.DB.prepare("SELECT id FROM users WHERE role='student' AND grade=? LIMIT 1").bind(String(b.scope_id)).first())return json({error:"The selected grade does not exist"},404);
- if(b.scope_type==="section"&&!await env.DB.prepare("SELECT id FROM users WHERE role='student' AND section=? LIMIT 1").bind(String(b.scope_id)).first())return json({error:"The selected section does not exist"},404);
+ if(b.scope_type==="section"){const parts=String(b.scope_id).split(":");if(parts.length!==2||!parts[0]||!parts[1])return json({error:"Section scope must use grade:section format, for example 11:A"},400);if(!await env.DB.prepare("SELECT id FROM users WHERE role='student' AND grade=? AND section=? LIMIT 1").bind(parts[0],parts[1]).first())return json({error:"The selected grade and section do not exist"},404);}
  if(b.role_code==="proctor"&&b.scope_type!=="exam")return json({error:"Proctor assignments must be limited to a specific examination"},400);
  if(["test_center_coordinator","supervisor"].includes(b.role_code)&&!["grade","section"].includes(b.scope_type))return json({error:"Coordinator and supervisor assignments must be scoped to a grade or section"},400);
  if(b.role_code==="technology_monitor"&&b.scope_type!=="school"&&b.scope_type!=="exam")return json({error:"Technology monitor scope must be school or exam"},400);
@@ -177,12 +177,12 @@ const incidentStatus=u.pathname.match(/^\/api\/proctor\/incidents\/([^/]+)\/stat
 if(incidentStatus&&req.method==="POST"){
  const b=await body(req),allowed=["open","investigating","resolved"];
  if(!b||!allowed.includes(b.status))return json({error:"A valid incident status is required"},400);
- const incident=await env.DB.prepare("SELECT i.id,e.grade,u.section FROM exam_incidents i JOIN exams e ON e.id=i.exam_id LEFT JOIN users u ON u.id=i.student_id WHERE i.id=?").bind(incidentStatus[1]).first();
+ const incident=await env.DB.prepare("SELECT i.id,i.exam_id,e.grade,u.section FROM exam_incidents i JOIN exams e ON e.id=i.exam_id LEFT JOIN users u ON u.id=i.student_id WHERE i.id=?").bind(incidentStatus[1]).first();
  if(!incident)return json({error:"Incident not found"},404);
  let permitted=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null);
  if(!permitted){
   const scopes=await env.DB.prepare("SELECT scope_type,scope_id FROM role_assignments WHERE user_id=? AND active=1 AND role_code IN ('test_center_coordinator','supervisor')").bind(user.id).all();
-  permitted=scopes.results.some(a=>(a.scope_type==="school")||(a.scope_type==="grade"&&a.scope_id===incident.grade)||(a.scope_type==="section"&&a.scope_id===incident.section)||(a.scope_type==="exam"&&a.scope_id===incident.exam_id));
+  permitted=scopes.results.some(a=>(a.scope_type==="school")||(a.scope_type==="grade"&&a.scope_id===incident.grade)||(a.scope_type==="section"&&a.scope_id===incident.grade+":"+incident.section)||(a.scope_type==="exam"&&a.scope_id===incident.exam_id));
  }
  if(!permitted)return json({error:"Incident resolution permission required"},403);
  const saved=await env.DB.prepare("UPDATE exam_incidents SET status=? WHERE id=? AND status<>?").bind(b.status,incidentStatus[1],b.status).run();
