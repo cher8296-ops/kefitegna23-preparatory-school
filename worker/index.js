@@ -83,6 +83,41 @@ if(u.pathname==="/api/tech/status"&&req.method==="GET"){
  catch{return json({status:"degraded",database:"unavailable",checked_at:Math.floor(Date.now()/1000)},503)}
 }
 
+// Proctor operations: attendance and incident reporting are restricted to assigned exams.
+const proctorExam=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/(candidates|check-in|incidents)$/);
+if(proctorExam){
+ const examId=proctorExam[1],action=proctorExam[2];
+ const authorized=user.role==="admin"||await hasAssignedRole(env,user,"proctor","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","exam",examId)||await hasAssignedRole(env,user,"supervisor","exam",examId);
+ if(!authorized)return json({error:"You are not assigned to this examination"},403);
+ const exam=await env.DB.prepare("SELECT id,title,grade,status FROM exams WHERE id=?").bind(examId).first();
+ if(!exam)return json({error:"Examination not found"},404);
+ if(action==="candidates"&&req.method==="GET"){
+  const rows=await env.DB.prepare("SELECT u.id student_id,u.username,u.full_name,u.grade,u.section,COALESCE(att.status,'not_checked_in') attendance_status,CASE WHEN a.id IS NULL THEN 'not_started' ELSE a.status END attempt_status FROM users u LEFT JOIN exam_attendance att ON att.exam_id=? AND att.student_id=u.id LEFT JOIN attempts a ON a.exam_id=? AND a.student_id=u.id WHERE u.role='student' AND u.active=1 AND u.grade=? ORDER BY u.section,u.full_name").bind(examId,examId,exam.grade).all();
+  return json({exam,candidates:rows.results});
+ }
+ if(action==="check-in"&&req.method==="POST"){
+  const b=await body(req),allowed=["present","absent","identity_checked"];
+  if(!b?.student_id||!allowed.includes(b.status))return json({error:"Student and a valid attendance status are required"},400);
+  const student=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student' AND active=1 AND grade=?").bind(b.student_id,exam.grade).first();
+  if(!student)return json({error:"Student is not enrolled in this examination grade"},404);
+  await env.DB.prepare("INSERT INTO exam_attendance(id,exam_id,student_id,status,checked_by,notes) VALUES(?,?,?,?,?,?) ON CONFLICT(exam_id,student_id) DO UPDATE SET status=excluded.status,checked_by=excluded.checked_by,notes=excluded.notes,checked_at=CURRENT_TIMESTAMP").bind(uid(),examId,b.student_id,b.status,user.id,String(b.notes||"").slice(0,500)).run();
+  await audit(env,user,"exam_attendance_"+b.status,b.student_id);
+  return json({updated:true});
+ }
+ if(action==="incidents"&&req.method==="POST"){
+  const b=await body(req),types=["technical","identity","conduct","accessibility","other"],levels=["low","medium","high","critical"];
+  if(!b?.incident_type||!types.includes(b.incident_type)||!levels.includes(b.severity)||!String(b.description||"").trim())return json({error:"Incident type, severity and description are required"},400);
+  if(b.student_id&&!await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student' AND grade=?").bind(b.student_id,exam.grade).first())return json({error:"Student does not belong to this exam grade"},404);
+  const id=uid();await env.DB.prepare("INSERT INTO exam_incidents(id,exam_id,student_id,reported_by,incident_type,severity,description) VALUES(?,?,?,?,?,?,?)").bind(id,examId,b.student_id||null,user.id,b.incident_type,b.severity,String(b.description).slice(0,2000)).run();
+  await audit(env,user,"exam_incident_reported",id);
+  return json({created:true,id},201);
+ }
+}
+if(u.pathname==="/api/proctor/incidents"&&req.method==="GET"){
+ if(user.role!=="admin"&&!await hasAssignedRole(env,user,"proctor","school",null)&&!await hasAssignedRole(env,user,"technology_monitor","school",null))return json({error:"Incident review access required"},403);
+ const r=await env.DB.prepare("SELECT i.id,i.exam_id,e.title exam_title,i.student_id,i.incident_type,i.severity,i.description,i.status,i.created_at,u.full_name reporter FROM exam_incidents i JOIN exams e ON e.id=i.exam_id JOIN users u ON u.id=i.reported_by ORDER BY i.created_at DESC LIMIT 200").all();
+ return json({incidents:r.results});
+}
 if(u.pathname==="/api/ai/tutor"&&req.method==="POST"){
  if(!env.AI)return json({error:"AI service is not configured yet"},503);
  const b=await body(req);const prompt=String(b?.prompt||"").trim(),lang=["en","om","am"].includes(b?.language)?b.language:"en";
