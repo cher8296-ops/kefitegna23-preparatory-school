@@ -16,7 +16,7 @@ for (const token of [
   "exam_archives", "exam_appeal_history", "exam_feedback"
 ]) assert.ok(worker.includes(token), `Worker must implement ${token}`);
 
-assert.match(worker, /A written decision of at least 10 characters is required/);
+assert.match(worker, /documented approval reason are required/);
 assert.match(worker, /identity must be checked by an assigned proctor/);
 assert.match(worker, /Feedback has already been submitted for this attempt/);
 assert.match(worker, /Blueprint subject and grade must match the examination/);
