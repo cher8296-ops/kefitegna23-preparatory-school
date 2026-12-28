@@ -104,6 +104,22 @@ if(u.pathname==="/api/tech/status"&&req.method==="GET"){
 }
 
 // Proctor operations: attendance and incident reporting are restricted to assigned exams.
+if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
+ const rows=await env.DB.prepare("SELECT role_code,scope_type,scope_id FROM role_assignments WHERE user_id=? AND active=1 AND role_code IN ('proctor','test_center_coordinator','supervisor','technology_monitor')").bind(user.id).all();
+ if(user.role!=="admin"&&!rows.results.length)return json({error:"Operational exam access required"},403);
+ const clauses=[],values=[];
+ if(user.role==="admin")clauses.push("1=1");
+ for(const a of rows.results){
+  if(a.role_code==="technology_monitor")continue;
+  if(a.scope_type==="exam"){clauses.push("e.id=?");values.push(a.scope_id)}
+  else if(a.scope_type==="grade"){clauses.push("e.grade=?");values.push(a.scope_id)}
+  else if(a.scope_type==="section"){clauses.push("EXISTS(SELECT 1 FROM users scoped WHERE scoped.role='student' AND scoped.grade=e.grade AND scoped.section=?)");values.push(a.scope_id)}
+  else if(a.scope_type==="school")clauses.push("1=1");
+ }
+ if(!clauses.length)return json({exams:[]});
+ const r=await env.DB.prepare("SELECT DISTINCT e.id,e.title,e.subject,e.grade,e.status,e.opens_at,e.closes_at FROM exams e WHERE ("+clauses.join(" OR ")+") ORDER BY e.opens_at DESC LIMIT 100").bind(...values).all();
+ return json({exams:r.results});
+}
 const proctorExam=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/(candidates|check-in|incidents)$/);
 if(proctorExam){
  const examId=proctorExam[1],action=proctorExam[2];
@@ -152,6 +168,23 @@ if(u.pathname==="/api/proctor/incidents"&&req.method==="GET"){
  const sql="SELECT i.id,i.exam_id,e.title exam_title,i.student_id,i.incident_type,i.severity,i.description,i.status,i.created_at,u.full_name reporter FROM exam_incidents i JOIN exams e ON e.id=i.exam_id JOIN users u ON u.id=i.reported_by WHERE ("+clauses.join(" OR ")+") ORDER BY i.created_at DESC LIMIT 200";
  const r=await env.DB.prepare(sql).bind(...values).all();
  return json({incidents:r.results});
+}
+const incidentStatus=u.pathname.match(/^\/api\/proctor\/incidents\/([^/]+)\/status$/);
+if(incidentStatus&&req.method==="POST"){
+ const b=await body(req),allowed=["open","investigating","resolved"];
+ if(!b||!allowed.includes(b.status))return json({error:"A valid incident status is required"},400);
+ const incident=await env.DB.prepare("SELECT i.id,e.grade,u.section FROM exam_incidents i JOIN exams e ON e.id=i.exam_id LEFT JOIN users u ON u.id=i.student_id WHERE i.id=?").bind(incidentStatus[1]).first();
+ if(!incident)return json({error:"Incident not found"},404);
+ let permitted=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null);
+ if(!permitted){
+  const scopes=await env.DB.prepare("SELECT scope_type,scope_id FROM role_assignments WHERE user_id=? AND active=1 AND role_code IN ('test_center_coordinator','supervisor')").bind(user.id).all();
+  permitted=scopes.results.some(a=>(a.scope_type==="school")||(a.scope_type==="grade"&&a.scope_id===incident.grade)||(a.scope_type==="section"&&a.scope_id===incident.section)||(a.scope_type==="exam"&&a.scope_id===incident.exam_id));
+ }
+ if(!permitted)return json({error:"Incident resolution permission required"},403);
+ const saved=await env.DB.prepare("UPDATE exam_incidents SET status=? WHERE id=? AND status<>?").bind(b.status,incidentStatus[1],b.status).run();
+ if(!saved.meta.changes)return json({updated:false,message:"Incident already has this status"});
+ await audit(env,user,"exam_incident_status_"+b.status,incidentStatus[1]);
+ return json({updated:true,status:b.status});
 }
 if(u.pathname==="/api/ai/tutor"&&req.method==="POST"){
  if(!env.AI)return json({error:"AI service is not configured yet"},503);
