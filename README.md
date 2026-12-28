@@ -75,3 +75,17 @@ Never put student personal data, passwords, or private keys in source control. T
 - Login throttling, password hashing, audit events, and server-side role checks are implemented. UI hiding is not treated as a security boundary; API authorization is authoritative.
 - Important scope limitation: these are functional foundations, not a validated AAU TSM-equivalent production service. The technology monitor currently receives a basic D1 reachability check, not device/network telemetry or live exam-room monitoring. Biometric identity verification, secure/locked-down browser controls, randomized question delivery, advanced question types, full blueprint authoring, independent moderation workflow, psychometric/item analysis, candidate accommodation workflow, and a complete appeal decision audit trail still require implementation and validation. Do not use for high-stakes examinations until security, operational, load, recovery and accessibility testing is complete.
 - Remaining security work before production: run automated authorization/CSRF tests, configure Cloudflare edge rate limits/WAF, test session revocation and recovery, review audit-log access, add complete coordinator/proctor/technology-monitor workflows, implement backups and tested restore, and conduct an independent security review.
+
+## Assessment quality and examination governance (phase 2)
+
+The assessment-quality migration adds:
+- Examination blueprint sections with topic, learning outcome, cognitive level and target item/point counts; blueprints can be attached to matching draft examinations.
+- Question metadata for topic, cognitive level and structured response configuration.
+- Optional cryptographically shuffled question order. The exact question order is stored per candidate attempt and reused when an attempt resumes.
+- Approved candidate accommodations, including documented additional time (up to 120 minutes) and accessibility/assistive-technology notes. Only approved active accommodations affect a newly started attempt.
+- Configurable identity-check enforcement. When enabled for an examination, the candidate must be marked `identity_checked` by an assigned proctor before starting.
+- Configurable result-release modes: immediate objective result, after all scheduled sessions, or after all attempts have been graded.
+- Objective item analysis (difficulty and upper/lower group discrimination indices) after graded attempts are available. Written-response items are identified as manual and are not assigned objective-item statistics.
+- Checksum-backed examination archive snapshots, candidate post-exam feedback, and appeal/incident status history.
+
+These are software workflows, not a secure examination browser or biometric verification system. Proctor identity status is a human operational check; no facial recognition, webcam surveillance, biometric processing, or locked-down browser is claimed. Archive snapshots are stored in D1 and are not a substitute for off-site backups. Item statistics need expert interpretation and sufficient candidate responses before high-stakes use.
