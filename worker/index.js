@@ -215,7 +215,7 @@ if(u.pathname==="/api/results"&&req.method==="GET"){if(user.role!=="student")ret
   const e=await env.DB.prepare("SELECT * FROM exams WHERE id=? AND status='published' AND grade=?").bind(start[1],user.grade||"").first();
   const now=Math.floor(Date.now()/1000);
   if(!e)return json({error:"Examination is not available"},404);
-  if(e.registration_required){const registration=await env.DB.prepare("SELECT r.session_id,r.status,s.starts_at,s.ends_at,s.status session_status FROM exam_registrations r LEFT JOIN exam_sessions s ON s.id=r.session_id WHERE r.exam_id=? AND r.student_id=? AND r.status IN ('registered','confirmed')").bind(e.id,user.id).first();if(!registration)return json({error:"Registration is required before starting this examination"},403);if(registration.session_id&&(registration.session_status==="cancelled"||registration.session_status==="completed"||now<registration.starts_at||now>=registration.ends_at))return json({error:"Your registered examination session is not currently open"},409);}
+  let attemptSession=null,sessionEnd=null;if(e.registration_required){const registration=await env.DB.prepare("SELECT r.session_id,r.status,s.starts_at,s.ends_at,s.status session_status FROM exam_registrations r LEFT JOIN exam_sessions s ON s.id=r.session_id WHERE r.exam_id=? AND r.student_id=? AND r.status IN ('registered','confirmed')").bind(e.id,user.id).first();if(!registration)return json({error:"Registration is required before starting this examination"},403);if(registration.session_id&&(registration.session_status==="cancelled"||registration.session_status==="completed"||now<registration.starts_at||now>=registration.ends_at))return json({error:"Your registered examination session is not currently open"},409);attemptSession=registration.session_id;sessionEnd=registration.ends_at||null;}
   const existing=await env.DB.prepare("SELECT * FROM attempts WHERE exam_id=? AND student_id=?").bind(e.id,user.id).first();
   if(existing){
    if(existing.status!=="in_progress")return json({error:"Attempt already submitted"},409);
@@ -224,7 +224,7 @@ if(u.pathname==="/api/results"&&req.method==="GET"){if(user.role!=="student")ret
    const qs=await env.DB.prepare("SELECT id,position,prompt,question_type,options_json,points FROM questions WHERE exam_id=? ORDER BY position").bind(e.id).all();
    return json({attempt_id:existing.id,expires_at:existing.expires_at,saved_answers:saved,exam:{title:e.title,subject:e.subject,duration_minutes:e.duration_minutes,instructions:e.instructions},questions:qs.results.map(q=>({id:q.id,prompt:q.prompt,question_type:q.question_type,options:q.options_json?JSON.parse(q.options_json):[],points:q.points}))});
   }
-  if(now<e.opens_at||now>e.closes_at)return json({error:"Examination is not available"},404);
+  if(now<e.opens_at||now>=e.closes_at)return json({error:"Examination is not available"},404);
   const qs=await env.DB.prepare("SELECT id,position,prompt,question_type,options_json,points FROM questions WHERE exam_id=? ORDER BY position").bind(e.id).all();
   if(!qs.results.length)return json({error:"No questions configured"},409);
   const aid=uid(),expires=Math.min(now+e.duration_minutes*60,e.closes_at),max=qs.results.reduce((s,q)=>s+q.points,0);
