@@ -1,24 +1,51 @@
 # Kefitegna23 Preparatory School
 
-Official bilingual website starter for Kefitegna23 Preparatory School, Addis Ababa, Ethiopia.
+Bilingual public website and a first-phase digital Teaching & Learning Management System (TMS) for **Kefitegna23 Preparatory School**.
 
-## Included
-- Responsive public homepage for desktop, tablet and mobile
-- English and Afaan Oromoo language toggle
-- About, Academics, News and Contact sections
-- Academic navy, white and gold visual theme
+## Project structure
+- `public/`: public website and student/staff portal assets
+- `worker/index.js`: Cloudflare Worker API
+- `migrations/0001_initial.sql`: D1 database schema
+- `wrangler.toml`: Worker, static assets and D1 configuration
 
-## Run locally
-Open `index.html` in a browser.
+## Current implementation
+- Responsive school homepage, with a portal link
+- TMS login using HttpOnly secure session cookies
+- Student dashboard, scheduled exams, countdown and submission
+- MCQ and true/false automatic marking
+- Written answers are saved for later teacher marking
+- Staff dashboard for creating student/teacher accounts, draft exams and questions, publishing exams, and viewing submissions
+- D1 tables for users, sessions, exams, questions, attempts and audit events
+- PBKDF2-SHA-256 password hashing and role checks
 
-## Deploy with Cloudflare Pages
-1. Open **Workers & Pages** in Cloudflare.
-2. Select **Create application** then **Pages**.
-3. Connect GitHub repository `cher8296-ops/kefitegna23-preparatory-school`.
-4. Select production branch `main`.
-5. Leave build command empty and set output directory to `/` (repository root).
+## Cloudflare deployment (free-tier target)
+This project uses Cloudflare Workers static assets and D1. A Cloudflare account and a one-time setup by the repository owner are required. No API keys or passwords should be committed to GitHub.
 
-## Important next phase
-This is currently a public website starter. Student records, teacher/admin portals, secure authentication, online exams, results, email notifications and database services are not implemented yet. They need a secure backend, database, access controls, backups and load testing before use with real student data or live exams.
+1. In Cloudflare Dashboard, open **Workers & Pages → D1 SQL Database** and create a database named `kefitegna23-tms`.
+2. Copy the database ID into `wrangler.toml`, replacing `REPLACE_WITH_D1_DATABASE_ID`.
+3. Install Node.js and Wrangler on a trusted computer:
+   `npm install -g wrangler`
+4. Authenticate:
+   `wrangler login`
+5. Apply the schema:
+   `wrangler d1 migrations apply kefitegna23-tms --remote`
+6. Set a strong one-time bootstrap secret:
+   `wrangler secret put BOOTSTRAP_KEY`
+7. Deploy:
+   `wrangler deploy`
+8. Create the first administrator using the bootstrap endpoint. Send a POST JSON request to `https://YOUR-WORKER.workers.dev/api/setup/admin` with `bootstrap_key`, `username`, `full_name`, and a unique password of at least 12 characters. Do this only over HTTPS and keep the bootstrap key private. The endpoint locks itself after the first admin exists.
+9. Sign in at `https://YOUR-WORKER.workers.dev/portal`. The homepage is at the root URL.
 
-Review all school details, policies, contact information and announcements with school administration before publication.
+## Free plan limits
+Cloudflare currently lists a Workers Free allowance of 100,000 Worker requests per day and D1 free limits of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage. Limits are shared/account-wide and may change; if exceeded, database operations can pause until the daily reset. A free `.workers.dev` address is available; a custom domain normally requires owning a domain. Review current Cloudflare pricing before launch.
+
+## Important launch checklist
+This repository is a development foundation, not yet an independently audited production examination platform. Before real student records or high-stakes exams:
+- test every workflow on real Android phones, tablets and computers;
+- add rate limiting and stronger abuse protection to login and bootstrap routes;
+- implement written-answer review/marking, exam resumption after browser interruption, exports and scheduled backups;
+- review privacy, retention, safeguarding, accessibility and school policies;
+- test backup restoration, concurrent exam submissions and load for the expected 100–500 students;
+- conduct a security review and a supervised pilot with dummy accounts/data.
+
+Never put student personal data, passwords, or private keys in source control. The school should control administrator accounts and all student-data access.
