@@ -11,10 +11,14 @@ Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase 
 ## Current implementation
 - Responsive trilingual school homepage (English, Afaan Oromoo, Amharic), with a portal link
 - Portal language selector for English, Afaan Oromoo and Amharic; core navigation, login, exam and staff labels have initial Amharic translations
+- Initial AI tutor support in English, Afaan Oromoo and Amharic (translation quality must be reviewed by fluent speakers)
 - TMS login using HttpOnly secure session cookies
 - Student dashboard, scheduled exams, countdown and submission
 - MCQ and true/false automatic marking
-- Written answers are saved for later teacher marking
+- Written answers are saved for teacher marking; teachers can mark their own exams and administrators can oversee all scripts
+- Autosaved and resumable active exam attempts
+- Login throttling against repeated failed sign-ins
+- AI learning coach powered by Cloudflare Workers AI (10 questions per user per day in the app)
 - Staff dashboard for creating student/teacher accounts, draft exams and questions, publishing exams, and viewing submissions
 - D1 tables for users, sessions, exams, questions, attempts and audit events
 - PBKDF2-SHA-256 password hashing and role checks
@@ -28,7 +32,7 @@ This project uses Cloudflare Workers static assets and D1. A Cloudflare account 
    `npm install -g wrangler`
 4. Authenticate:
    `wrangler login`
-5. Apply the schema:
+5. Apply the schema and updates:
    `wrangler d1 migrations apply kefitegna23-tms --remote`
 6. Set a strong one-time bootstrap secret:
    `wrangler secret put BOOTSTRAP_KEY`
@@ -37,14 +41,14 @@ This project uses Cloudflare Workers static assets and D1. A Cloudflare account 
 8. Create the first administrator using the bootstrap endpoint. Send a POST JSON request to `https://YOUR-WORKER.workers.dev/api/setup/admin` with `bootstrap_key`, `username`, `full_name`, and a unique password of at least 12 characters. Do this only over HTTPS and keep the bootstrap key private. The endpoint locks itself after the first admin exists.
 9. Sign in at `https://YOUR-WORKER.workers.dev/portal`. The homepage is at the root URL.
 
-## Free plan limits
-Cloudflare currently lists a Workers Free allowance of 100,000 Worker requests per day and D1 free limits of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage. Limits are shared/account-wide and may change; if exceeded, database operations can pause until the daily reset. A free `.workers.dev` address is available; a custom domain normally requires owning a domain. Review current Cloudflare pricing before launch.
+## Free plan limits and AI costs
+The intended hosting target is Cloudflare Workers Free + D1 Free + the free `workers.dev` subdomain. Cloudflare currently lists 100,000 Worker requests/day, 10 ms CPU per invocation, and D1 free allowances of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage. Workers AI includes 10,000 Neurons/day at no charge; usage above this requires a Paid plan. The app additionally limits each account to 10 AI tutor prompts/day. These allowances are shared/account-wide, can change, and are not a guarantee of 100–500 simultaneous users. A custom domain normally requires owning a domain. Check the current official pricing pages before launch.
 
 ## Important launch checklist
-This repository is a development foundation, not yet an independently audited production examination platform. The Amharic interface is an initial translation pass and should receive review by a fluent Amharic-speaking school representative before public launch. Before real student records or high-stakes exams:
+This repository is an evolving development foundation, not yet an independently audited production examination platform. AI tutor, marking and autosave code require staging tests against a real Cloudflare account and D1 database before use with student records. The Amharic interface is an initial translation pass and should receive review by a fluent Amharic-speaking school representative before public launch. Before real student records or high-stakes exams:
 - test every workflow on real Android phones, tablets and computers;
-- add rate limiting and stronger abuse protection to login and bootstrap routes;
-- implement written-answer review/marking, exam resumption after browser interruption, exports and scheduled backups;
+- review and test the login throttling and add Cloudflare edge rate limiting/WAF rules; protect the initial-admin bootstrap route with a one-time secret and remove/disable it after setup;
+- implement CSV/PDF exports, automated scheduled backups and tested restore; add proper audit review and admin account recovery;
 - review privacy, retention, safeguarding, accessibility and school policies;
 - test backup restoration, concurrent exam submissions and load for the expected 100–500 students;
 - conduct a security review and a supervised pilot with dummy accounts/data.
