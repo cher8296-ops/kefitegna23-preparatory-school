@@ -21,28 +21,30 @@ Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase 
 - AI learning coach powered by Cloudflare Workers AI (10 questions per user per day in the app)
 - Staff dashboard for creating student/teacher accounts, draft exams and questions, publishing exams, and viewing submissions
 - Role-scoped analytics dashboard: enrolment counts for administrators, exams, submissions, pending grading, graded-only average/pass rate, 14-day submission trend and per-exam performance
-- D1 tables for users, sessions, exams, questions, attempts, audit events, login throttling and scoped operational role assignments
+- D1 tables for users, sessions, exams, questions, attempts, audit events, login throttling, scoped operational role assignments, exam attendance and incidents
 - PBKDF2-SHA-256 password hashing and server-side role checks
 - AAU-inspired operational governance foundation: system administrator (legacy `admin`), portal manager, test administrator, test-centre coordinator, supervisor, proctor, technology monitor and test developer role codes; scoped assignment records; role revocation; audit-event review; account activation/deactivation with session revocation
 - School administrators can assign and revoke operational roles and review recent audit events through the portal. Portal managers can manage account activation and create staff/student accounts; school-scoped test administrators can manage examinations and school-wide assessment reports.
+- Proctor operations API foundation: exam candidate lists, attendance/check-in, incident reporting and incident listing. Coordinator/supervisor section assignments are filtered and enforced for candidate access, check-in and student-linked incident reporting.
+- Expired attempts are finalized by a Cloudflare Worker scheduled handler: server-saved answers are used, objective questions are marked, and attempts with written answers remain pending teacher grading. Submission updates are conditional to prevent duplicate finalization.
 
 ## Cloudflare deployment (free-tier target)
 This project uses Cloudflare Workers static assets and D1. A Cloudflare account and a one-time setup by the repository owner are required. No API keys or passwords should be committed to GitHub.
 
 1. In Cloudflare Dashboard, open **Workers & Pages → D1 SQL Database** and create a database named `kefitegna23-tms`.
 2. Copy the database ID into `wrangler.toml`, replacing `REPLACE_WITH_D1_DATABASE_ID`.
-3. Install Node.js and Wrangler on a trusted computer:
+3. Confirm that the D1 database ID is real (the placeholder must be replaced) and that the Worker has the required bindings/secrets. The cron trigger in `wrangler.toml` runs the expiry finalizer every minute after deployment.\n4. Install Node.js and Wrangler on a trusted computer:
    `npm install -g wrangler`
-4. Authenticate:
+5. Authenticate:
    `wrangler login`
-5. Apply the schema and updates:
+6. Apply the schema and updates:
    `wrangler d1 migrations apply kefitegna23-tms --remote`
-6. Set a strong one-time bootstrap secret:
+7. Set a strong one-time bootstrap secret:
    `wrangler secret put BOOTSTRAP_KEY`
-7. Deploy:
+8. Deploy:
    `wrangler deploy`
-8. Create the first administrator using the bootstrap endpoint. Send a POST JSON request to `https://YOUR-WORKER.workers.dev/api/setup/admin` with `bootstrap_key`, `username`, `full_name`, and a unique password of at least 12 characters. Do this only over HTTPS and keep the bootstrap key private. The endpoint locks itself after the first admin exists.
-9. Sign in at `https://YOUR-WORKER.workers.dev/portal`. The homepage is at the root URL.
+9. Create the first administrator using the bootstrap endpoint. Send a POST JSON request to `https://YOUR-WORKER.workers.dev/api/setup/admin` with `bootstrap_key`, `username`, `full_name`, and a unique password of at least 12 characters. Do this only over HTTPS and keep the bootstrap key private. The endpoint locks itself after the first admin exists.
+10. Sign in at `https://YOUR-WORKER.workers.dev/portal`. The homepage is at the root URL.
 
 ## Free plan limits and AI costs
 The intended hosting target is Cloudflare Workers Free + D1 Free + the free `workers.dev` subdomain. Cloudflare currently lists 100,000 Worker requests/day, 10 ms CPU per invocation, and D1 free allowances of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage. Workers AI includes 10,000 Neurons/day at no charge; usage above this requires a Paid plan. The app additionally limits each account to 10 AI tutor prompts/day. These allowances are shared/account-wide, can change, and are not a guarantee of 100–500 simultaneous users. A custom domain normally requires owning a domain. Check the current official pricing pages before launch.
@@ -68,5 +70,5 @@ Never put student personal data, passwords, or private keys in source control. T
 - School-scoped test administrators receive examination lifecycle, school-wide results and grading permissions. Role assignments are stored separately from legacy user roles to preserve existing accounts.
 - Students can access only published exams for their own grade, start/save/submit their own attempts, and read only their own results. Student accounts are denied staff analytics and staff endpoints.
 - Login throttling, password hashing, audit events, and server-side role checks are implemented. UI hiding is not treated as a security boundary; API authorization is authoritative.
-- Important scope limitation: coordinator, supervisor, proctor, technology-monitor and test-developer role records are currently an authorization foundation only; dedicated live-session, candidate check-in, proctor incident, device-health, and scoped monitoring workflows are not yet implemented. Proctoring/biometric identity verification is not implemented. Do not assign these roles for live examinations until their workflows and endpoint-level scope checks are completed.
+- Important scope limitation: proctor candidate/check-in/incident APIs are an initial operational foundation, not a complete exam-day console. Coordinator/supervisor section scope is enforced in those routes, but a full section-scoped incident review UI, incident resolution workflow, device telemetry, and technology-monitor dashboard remain unfinished. Proctoring/biometric identity verification and locked-down browser controls are not implemented. Do not treat the system as equivalent to AAU TSM or use it for high-stakes exams yet.
 - Remaining security work before production: run automated authorization/CSRF tests, configure Cloudflare edge rate limits/WAF, test session revocation and recovery, review audit-log access, add complete coordinator/proctor/technology-monitor workflows, implement backups and tested restore, and conduct an independent security review.
