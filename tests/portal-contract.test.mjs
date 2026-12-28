@@ -20,4 +20,3 @@ for (const route of [
 
 assert.match(worker, /async scheduled\(controller,env,ctx\)/, "Scheduled exam expiry handler must exist");
 assert.match(worker, /UPDATE attempts SET answers_json=.*status='in_progress'/, "Attempt finalization must be conditional");
-assert.match(worker, /exam_registration_required/, "This sentinel should never be present");
