@@ -87,7 +87,7 @@ if(u.pathname==="/api/tech/status"&&req.method==="GET"){
 const proctorExam=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/(candidates|check-in|incidents)$/);
 if(proctorExam){
  const examId=proctorExam[1],action=proctorExam[2];
- const authorized=user.role==="admin"||await hasAssignedRole(env,user,"proctor","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","exam",examId)||await hasAssignedRole(env,user,"supervisor","exam",examId);
+ const examGrade=(await env.DB.prepare("SELECT grade FROM exams WHERE id=?").bind(examId).first())?.grade; const authorized=user.role==="admin"||await hasAssignedRole(env,user,"proctor","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","grade",examGrade)||await hasAssignedRole(env,user,"supervisor","exam",examId)||await hasAssignedRole(env,user,"supervisor","grade",examGrade);
  if(!authorized)return json({error:"You are not assigned to this examination"},403);
  const exam=await env.DB.prepare("SELECT id,title,grade,status FROM exams WHERE id=?").bind(examId).first();
  if(!exam)return json({error:"Examination not found"},404);
