@@ -20,6 +20,7 @@ Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase 
 - Login throttling against repeated failed sign-ins
 - AI learning coach powered by Cloudflare Workers AI (10 questions per user per day in the app)
 - Staff dashboard for creating student/teacher accounts, draft exams and questions, publishing exams, and viewing submissions
+- Role-scoped analytics dashboard: enrolment counts for administrators, exams, submissions, pending grading, graded-only average/pass rate, 14-day submission trend and per-exam performance
 - D1 tables for users, sessions, exams, questions, attempts and audit events
 - PBKDF2-SHA-256 password hashing and role checks
 
