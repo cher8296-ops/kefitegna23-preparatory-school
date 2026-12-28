@@ -3,10 +3,10 @@ const menuToggle=document.getElementById("menuToggle");
 const mainNav=document.getElementById("mainNav");
 let language="en";
 languageToggle.addEventListener("click",()=>{
-  language=language==="en"?"om":"en";
+  language=language==="en"?"om":language==="om"?"am":"en";
   document.documentElement.lang=language;
-  document.querySelectorAll("[data-en][data-om]").forEach(el=>el.textContent=el.dataset[language]);
-  languageToggle.textContent=language==="en"?"Afaan Oromoo":"English";
+  document.querySelectorAll("[data-en][data-om]").forEach(el=>el.textContent=el.dataset[language]||el.dataset.en);
+  languageToggle.textContent=language==="en"?"Afaan Oromoo":language==="om"?"አማርኛ":"English";
 });
 menuToggle.addEventListener("click",()=>{
   const opened=mainNav.classList.toggle("open");
