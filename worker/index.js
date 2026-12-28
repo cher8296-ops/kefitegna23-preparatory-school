@@ -331,7 +331,8 @@ if(u.pathname==="/api/admin/exams"&&req.method==="POST"){if(!await canManageExam
 const qa=u.pathname.match(/^\/api\/admin\/exams\/([^/]+)\/questions$/);if(qa&&req.method==="POST"){if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);const b=await body(req);if(!b?.prompt||!["mcq","true_false","short_answer"].includes(b.question_type)||!Number.isFinite(b.points)||b.points<=0)return json({error:"Invalid question"},400);if(b.question_type==="mcq"&&(!Array.isArray(b.options)||b.options.length<2||!b.options.includes(b.correct_answer)))return json({error:"MCQ options and correct answer required"},400);if(b.question_type==="true_false"&&!["True","False"].includes(b.correct_answer))return json({error:"Answer must be True or False"},400);const e=await env.DB.prepare("SELECT id,created_by FROM exams WHERE id=? AND status='draft'").bind(qa[1]).first();if(!e)return json({error:"Draft exam not found"},404);if(user.role==="teacher"&&e.created_by!==user.id)return json({error:"You can only edit examinations you created"},403);const p=await env.DB.prepare("SELECT COALESCE(MAX(position),0)+1 n FROM questions WHERE exam_id=?").bind(qa[1]).first(),id=uid();await env.DB.prepare("INSERT INTO questions(id,exam_id,position,prompt,question_type,options_json,correct_answer,points) VALUES(?,?,?,?,?,?,?,?)").bind(id,qa[1],p.n,b.prompt,b.question_type,b.options?JSON.stringify(b.options):null,b.correct_answer||null,b.points).run();const questionSnapshot=JSON.stringify({id,prompt:b.prompt,question_type:b.question_type,options:b.options||[],correct_answer:b.correct_answer||null,points:b.points,position:p.n});await env.DB.prepare("INSERT INTO question_versions(id,question_id,version_number,snapshot_json,changed_by,changed_at) VALUES(?,?,1,?,?,?)").bind(uid(),id,questionSnapshot,user.id,Math.floor(Date.now()/1000)).run();return json({created:true,id,version:1},201)}
 const pub=u.pathname.match(/^\/api\/admin\/exams\/([^/]+)\/publish$/);if(pub&&req.method==="POST"){if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);const owner=await env.DB.prepare("SELECT created_by FROM exams WHERE id=? AND status='draft'").bind(pub[1]).first();if(!owner)return json({error:"Draft exam not found"},404);if(user.role==="teacher"&&owner.created_by!==user.id)return json({error:"You can only publish examinations you created"},403);const n=await env.DB.prepare("SELECT COUNT(*) n FROM questions WHERE exam_id=?").bind(pub[1]).first();if(!n.n)return json({error:"Add questions before publishing"},400);const r=await env.DB.prepare("UPDATE exams SET status='published',version_number=1 WHERE id=? AND status='draft'").bind(pub[1]).run();if(!r.meta.changes)return json({error:"Draft exam not found"},404);const examSnapshot=await env.DB.prepare("SELECT id,title,subject,grade,instructions,duration_minutes,opens_at,closes_at FROM exams WHERE id=?").bind(pub[1]).first();const questionSnapshot=await env.DB.prepare("SELECT id,position,prompt,question_type,options_json,correct_answer,points FROM questions WHERE exam_id=? ORDER BY position").bind(pub[1]).all();const snapshot=JSON.stringify({exam:examSnapshot,questions:questionSnapshot.results});await env.DB.prepare("INSERT INTO exam_versions(id,exam_id,version_number,snapshot_json,checksum,published_by,published_at) VALUES(?,?,1,?,?,?,?)").bind(uid(),pub[1],snapshot,await digest(snapshot),user.id,Math.floor(Date.now()/1000)).run();await audit(env,user,"exam_published",pub[1]);return json({published:true,version:1})}
 
-const blueprintSections=u.pathname.match(/^\\/api\\/admin\\/blueprints\\/([^/]+)\\/sections$/);
+const routeParts=u.pathname.split("/");
+const blueprintSections=u.pathname.startsWith("/api/admin/blueprints/")&&routeParts[5]==="sections"?routeParts[4]:null;
 if(u.pathname==="/api/admin/blueprints"&&req.method==="POST"){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
  const b=await body(req);if(!b?.title||!b?.subject||!b?.grade||!Number.isFinite(b.pass_mark_percent)||b.pass_mark_percent<0||b.pass_mark_percent>100)return json({error:"Blueprint title, subject, grade and pass mark (0–100) are required"},400);
@@ -340,16 +341,16 @@ if(u.pathname==="/api/admin/blueprints"&&req.method==="POST"){
 }
 if(blueprintSections&&req.method==="POST"){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
- const blueprint=await env.DB.prepare("SELECT id FROM exam_blueprints WHERE id=?").bind(blueprintSections[1]).first();if(!blueprint)return json({error:"Blueprint not found"},404);
+ const blueprint=await env.DB.prepare("SELECT id FROM exam_blueprints WHERE id=?").bind(blueprintSections).first();if(!blueprint)return json({error:"Blueprint not found"},404);
  const b=await body(req),levels=["remember","understand","apply","analyze","evaluate","create"];
  if(!b?.topic||!Number.isInteger(b.target_items)||b.target_items<1||b.target_items>500||!Number.isFinite(b.target_points)||b.target_points<=0||!levels.includes(b.cognitive_level||"understand"))return json({error:"Topic, target items, target points and a valid cognitive level are required"},400);
  const id=uid();await env.DB.prepare("INSERT INTO exam_blueprint_sections(id,blueprint_id,topic,learning_outcome,cognitive_level,target_items,target_points) VALUES(?,?,?,?,?,?,?)").bind(id,blueprint.id,String(b.topic).trim().slice(0,160),String(b.learning_outcome||"").slice(0,500),b.cognitive_level||"understand",b.target_items,b.target_points).run();
  await audit(env,user,"exam_blueprint_section_created",id);return json({created:true,id},201);
 }
-const examBlueprint=u.pathname.match(/^\\/api\\/admin\\/exams\\/([^/]+)\\/blueprint$/);
+const examBlueprint=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="blueprint"?routeParts[3]:null;
 if(examBlueprint&&req.method==="POST"){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
- const b=await body(req),exam=await env.DB.prepare("SELECT id,grade,subject,created_by,status FROM exams WHERE id=?").bind(examBlueprint[1]).first();
+ const b=await body(req),exam=await env.DB.prepare("SELECT id,grade,subject,created_by,status FROM exams WHERE id=?").bind(examBlueprint).first();
  if(!exam||exam.status!=="draft")return json({error:"Draft examination not found"},404);
  if(user.role==="teacher"&&exam.created_by!==user.id)return json({error:"You can only manage your own examinations"},403);
  const blueprint=await env.DB.prepare("SELECT id,grade,subject FROM exam_blueprints WHERE id=?").bind(String(b?.blueprint_id||"")).first();
@@ -357,10 +358,10 @@ if(examBlueprint&&req.method==="POST"){
  await env.DB.prepare("UPDATE exams SET blueprint_id=? WHERE id=? AND status='draft'").bind(blueprint.id,exam.id).run();
  await audit(env,user,"exam_blueprint_attached",exam.id);return json({updated:true});
 }
-const accommodations=u.pathname.match(/^\\/api\\/admin\\/exams\\/([^/]+)\\/accommodations$/);
+const accommodations=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="accommodations"?routeParts[3]:null;
 if(accommodations&&["GET","POST"].includes(req.method)){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
- const exam=await env.DB.prepare("SELECT id,grade,created_by FROM exams WHERE id=?").bind(accommodations[1]).first();if(!exam)return json({error:"Examination not found"},404);
+ const exam=await env.DB.prepare("SELECT id,grade,created_by FROM exams WHERE id=?").bind(accommodations).first();if(!exam)return json({error:"Examination not found"},404);
  if(user.role==="teacher"&&exam.created_by!==user.id)return json({error:"You can only manage accommodations for your own examinations"},403);
  if(req.method==="GET"){const rows=await env.DB.prepare("SELECT a.id,a.student_id,u.full_name,u.username,a.extra_time_minutes,a.accessible_instructions,a.assistive_technology,a.approved_reason,a.active,a.created_at FROM exam_accommodations a JOIN users u ON u.id=a.student_id WHERE a.exam_id=? ORDER BY u.full_name").bind(exam.id).all();return json({accommodations:rows.results})}
  const b=await body(req),minutes=Number(b?.extra_time_minutes);
@@ -369,10 +370,10 @@ if(accommodations&&["GET","POST"].includes(req.method)){
  const id=uid();await env.DB.prepare("INSERT INTO exam_accommodations(id,exam_id,student_id,extra_time_minutes,accessible_instructions,assistive_technology,approved_reason,approved_by) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(exam_id,student_id) DO UPDATE SET extra_time_minutes=excluded.extra_time_minutes,accessible_instructions=excluded.accessible_instructions,assistive_technology=excluded.assistive_technology,approved_reason=excluded.approved_reason,approved_by=excluded.approved_by,active=1,updated_at=CURRENT_TIMESTAMP").bind(id,exam.id,student.id,minutes,String(b.accessible_instructions||"").slice(0,1000),String(b.assistive_technology||"").slice(0,500),String(b.approved_reason).slice(0,1000),user.id).run();
  await audit(env,user,"exam_accommodation_approved",student.id);return json({saved:true},201);
 }
-const itemAnalysis=u.pathname.match(/^\\/api\\/admin\\/exams\\/([^/]+)\\/item-analysis$/);
+const itemAnalysis=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="item-analysis"?routeParts[3]:null;
 if(itemAnalysis&&req.method==="GET"){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
- const exam=await env.DB.prepare("SELECT id,created_by FROM exams WHERE id=?").bind(itemAnalysis[1]).first();if(!exam)return json({error:"Examination not found"},404);
+ const exam=await env.DB.prepare("SELECT id,created_by FROM exams WHERE id=?").bind(itemAnalysis).first();if(!exam)return json({error:"Examination not found"},404);
  if(user.role==="teacher"&&exam.created_by!==user.id)return json({error:"You can only analyze your own examinations"},403);
  const questions=await env.DB.prepare("SELECT id,prompt,question_type,correct_answer,points FROM questions WHERE exam_id=? ORDER BY position").bind(exam.id).all();
  const attempts=await env.DB.prepare("SELECT id,score,max_score,answers_json FROM attempts WHERE exam_id=? AND status='graded' ORDER BY score*1.0/NULLIF(max_score,0)").bind(exam.id).all();
@@ -388,10 +389,10 @@ if(itemAnalysis&&req.method==="GET"){
  }
  await audit(env,user,"exam_item_analysis_generated",exam.id);return json({exam_id:exam.id,graded_attempts:n,analysis});
 }
-const archiveExam=u.pathname.match(/^\\/api\\/admin\\/exams\\/([^/]+)\\/archive$/);
+const archiveExam=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="archive"?routeParts[3]:null;
 if(archiveExam&&req.method==="POST"){
  if(user.role!=="admin"&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Independent assessment administrator access required"},403);
- const exam=await env.DB.prepare("SELECT * FROM exams WHERE id=? AND status<>'draft'").bind(archiveExam[1]).first();if(!exam)return json({error:"Published or closed examination not found"},404);
+ const exam=await env.DB.prepare("SELECT * FROM exams WHERE id=? AND status<>'draft'").bind(archiveExam).first();if(!exam)return json({error:"Published or closed examination not found"},404);
  const questions=await env.DB.prepare("SELECT id,position,prompt,question_type,options_json,correct_answer,points FROM questions WHERE exam_id=? ORDER BY position").bind(exam.id).all();
  const versions=await env.DB.prepare("SELECT version_number,snapshot_json,checksum,published_at FROM exam_versions WHERE exam_id=? ORDER BY version_number").bind(exam.id).all();
  const attempts=await env.DB.prepare("SELECT id,student_id,started_at,submitted_at,score,max_score,status,answers_json,teacher_feedback FROM attempts WHERE exam_id=?").bind(exam.id).all();
