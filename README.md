@@ -55,3 +55,13 @@ This repository is an evolving development foundation, not yet an independently 
 - conduct a security review and a supervised pilot with dummy accounts/data.
 
 Never put student personal data, passwords, or private keys in source control. The school should control administrator accounts and all student-data access.
+
+
+## Authorization model
+- Unauthenticated requests are denied for all private API routes. Login uses a random opaque session token stored only as a SHA-256 hash in D1 and delivered as an HttpOnly, Secure, SameSite=Lax cookie.
+- Mutating browser API requests require a valid same-origin Origin header; an explicitly configured APP_ORIGIN must match exactly. The initial bootstrap endpoint is protected by the one-time setup secret and must be used only over HTTPS.
+- Administrators can create teacher/student accounts, manage all exams, see school-wide submissions and analytics, and grade written responses.
+- Teachers can create student accounts only, create and manage only their own exams, and see/grade submissions for those exams. The API rejects teacher attempts to create another teacher account.
+- Students can access only published exams for their own grade, start/save/submit their own attempts, and read only their own results. Student accounts are denied staff analytics and staff endpoints.
+- Login throttling, password hashing, audit events, and server-side role checks are implemented. UI hiding is not treated as a security boundary; API authorization is authoritative.
+- Remaining security work before production: run automated authorization/CSRF tests, configure Cloudflare edge rate limits/WAF, test session revocation and recovery, review audit-log access, and conduct an independent security review.
