@@ -11,7 +11,7 @@ not_found_handling = "404-page"
 [[d1_databases]]
 binding = "DB"
 database_name = "kefitegna23-tms"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "62ebea71-3ef5-4739-a02e-03636e9a05da"
 migrations_dir = "migrations"
 
 [vars]
