@@ -11,7 +11,27 @@ $("loginForm").onsubmit=async e=>{e.preventDefault();$("loginMessage").textConte
 $("logout").onclick=async()=>{try{await api("/auth/logout",{method:"POST",body:"{}"})}catch{}me=null;$("logout").classList.add("hidden");view("loginView")};
 async function dashboard(){view("dashboard");$("logout").classList.remove("hidden");const roleSelect=$("userForm").elements.role;const teacherOption=[...roleSelect.options].find(o=>o.value==="teacher");if(me.role==="teacher"){if(teacherOption)teacherOption.disabled=true;roleSelect.value="student";$("userForm").querySelector("h3").textContent="Create student account"}else{if(teacherOption)teacherOption.disabled=false;$("userForm").querySelector("h3").textContent="Create student or teacher"}$("welcome").textContent="Welcome, "+me.full_name;$("profile").textContent=[me.username,me.role,me.grade&&("Grade "+me.grade),me.section&&("Section "+me.section)].filter(Boolean).join(" · ");$("staffTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));await exams();await results();$("analyticsTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));operationsPanel?.classList.toggle("hidden",me.role!=="admin");try{const access=await api("/operations/access");const canOperate=access.is_admin||access.roles.some(r=>["proctor","test_center_coordinator","supervisor","technology_monitor"].includes(r.role_code));$("operationsTab").classList.toggle("hidden",!canOperate)}catch{$("operationsTab").classList.add("hidden")}if(me.role==="admin"){loadRoleAssignments();loadVenues()}}
 $("refresh").onclick=exams;
-async function exams(){const box=$("examList");box.textContent="Loading…";try{const d=await api("/exams");box.innerHTML=d.exams.length?d.exams.map(x=>'<article class="exam-card"><div><h3>'+esc(x.title)+'</h3><p>'+esc(x.subject)+' · Grade '+esc(x.grade)+' · '+x.duration_minutes+' minutes</p><p>Opens: '+new Date(x.opens_at*1000).toLocaleString()+'</p></div><button data-start="'+esc(x.id)+'">View & start</button></article>').join(""):"<p class='muted'>No examinations are currently available.</p>";box.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>start(b.dataset.start))}catch(e){box.textContent=e.message}}
+async function exams(){
+ const box=$("examList");box.textContent="Loading…";
+ try{
+  const d=await api("/exams");
+  box.innerHTML=d.exams.length?d.exams.map(x=>'<article class="exam-card"><div><h3>'+esc(x.title)+'</h3><p>'+esc(x.subject)+' · Grade '+esc(x.grade)+' · '+x.duration_minutes+' minutes</p><p>Opens: '+new Date(x.opens_at*1000).toLocaleString()+'</p>'+(x.registration_required?'<p class="muted">'+(x.registered?'Registration confirmed':'Registration required before starting')+'</p>':'')+'<div id="register-'+esc(x.id)+'" class="registration-control"></div></div>'+(x.registration_required&&!x.registered?'<button data-register="'+esc(x.id)+'">Register</button>':'<button data-start="'+esc(x.id)+'">View & start</button>')+'</article>').join(""):"<p class='muted'>No examinations are currently available.</p>";
+  box.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>start(b.dataset.start));
+  box.querySelectorAll("[data-register]").forEach(b=>b.onclick=async()=>{
+   const id=b.dataset.register,holder=$("register-"+b.dataset.register);
+   try{
+    const sessions=await api("/exams/"+encodeURIComponent(id)+"/sessions");
+    holder.innerHTML=sessions.sessions.length?'<label>Choose session<select><option value="">Select a session</option>'+sessions.sessions.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.session_name)+' · '+new Date(x.starts_at*1000).toLocaleString()+' · '+esc(x.venue_name||"Online")+' · seats '+(x.seats_available??"unlimited")+'</option>').join("")+'</select></label>':"<p class='muted'>No scheduled sessions. Register for the online examination.</p>";
+    holder.innerHTML+='<button type="button">Confirm registration</button><p class="message"></p>';
+    holder.querySelector("button").onclick=async()=>{
+     const session=holder.querySelector("select")?.value||null;
+     try{await api("/exams/"+encodeURIComponent(id)+"/register",{method:"POST",body:JSON.stringify({session_id:session})});holder.textContent="Registration confirmed.";await exams()}
+     catch(e){holder.querySelector(".message").textContent=e.message}
+    };
+   }catch(e){holder.textContent=e.message}
+  });
+ }catch(e){box.textContent=e.message}
+}
 async function results(){try{const d=await api("/results");$("resultList").innerHTML=d.results.length?d.results.map(r=>"<p><b>"+esc(r.title)+"</b> — "+(r.score===null?"Awaiting grading":r.score+" / "+r.max_score)+" <span class='muted'>("+esc(r.status)+")</span></p>").join(""):"<p class='muted'>No results yet.</p>"}catch(e){$("resultList").textContent=e.message}}
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));["exams","results","staff","help","ai","analytics","operations"].forEach(t=>{const el=$(t==="operations"?"operationsPanelView":t+"Panel");if(el)el.classList.toggle("hidden",t!==b.dataset.tab)});if(b.dataset.tab==="operations"){loadOperationalExams();loadOperationalIncidents()}if(b.dataset.tab==="staff"){staffResults();pendingGrading()}if(b.dataset.tab==="analytics")loadAnalytics()});
 $("userForm").onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.currentTarget));try{await api("/admin/users",{method:"POST",body:JSON.stringify(b)});$("userMsg").textContent="Account created. Share the temporary password securely.";e.currentTarget.reset()}catch(x){$("userMsg").textContent=x.message}};
