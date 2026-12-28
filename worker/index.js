@@ -97,7 +97,8 @@ if(deactivate&&req.method==="POST"){
  return json({updated:true,active:!!active});
 }
 if(u.pathname==="/api/tech/status"&&req.method==="GET"){
- if(user.role!=="admin"&&!await hasAssignedRole(env,user,"technology_monitor","school",null))return json({error:"Technology monitor access required"},403);
+ const techRole=await env.DB.prepare("SELECT id FROM role_assignments WHERE user_id=? AND role_code='technology_monitor' AND active=1 LIMIT 1").bind(user.id).first();
+ if(user.role!=="admin"&&!techRole)return json({error:"Technology monitor access required"},403);
  try{await env.DB.prepare("SELECT 1 AS ok").first();return json({status:"operational",database:"reachable",checked_at:Math.floor(Date.now()/1000)})}
  catch{return json({status:"degraded",database:"unavailable",checked_at:Math.floor(Date.now()/1000)},503)}
 }
@@ -134,8 +135,22 @@ if(proctorExam){
  }
 }
 if(u.pathname==="/api/proctor/incidents"&&req.method==="GET"){
- if(user.role!=="admin"&&!await hasAssignedRole(env,user,"proctor","school",null)&&!await hasAssignedRole(env,user,"technology_monitor","school",null))return json({error:"Incident review access required"},403);
- const r=await env.DB.prepare("SELECT i.id,i.exam_id,e.title exam_title,i.student_id,i.incident_type,i.severity,i.description,i.status,i.created_at,u.full_name reporter FROM exam_incidents i JOIN exams e ON e.id=i.exam_id JOIN users u ON u.id=i.reported_by ORDER BY i.created_at DESC LIMIT 200").all();
+ if(user.role==="admin"){
+  const r=await env.DB.prepare("SELECT i.id,i.exam_id,e.title exam_title,i.student_id,i.incident_type,i.severity,i.description,i.status,i.created_at,u.full_name reporter FROM exam_incidents i JOIN exams e ON e.id=i.exam_id JOIN users u ON u.id=i.reported_by ORDER BY i.created_at DESC LIMIT 200").all();
+  return json({incidents:r.results});
+ }
+ const assignments=await env.DB.prepare("SELECT role_code,scope_type,scope_id FROM role_assignments WHERE user_id=? AND active=1 AND role_code IN ('proctor','test_center_coordinator','supervisor','technology_monitor')").bind(user.id).all();
+ if(!assignments.results.length)return json({error:"Incident review access required"},403);
+ const clauses=[],values=[];
+ for(const a of assignments.results){
+  if(a.scope_type==="school")clauses.push("1=1");
+  else if(a.scope_type==="exam"){clauses.push("i.exam_id=?");values.push(a.scope_id)}
+  else if(a.scope_type==="grade"){clauses.push("e.grade=?");values.push(a.scope_id)}
+  else if(a.scope_type==="section"){clauses.push("EXISTS(SELECT 1 FROM users scoped_student WHERE scoped_student.id=i.student_id AND scoped_student.section=?)");values.push(a.scope_id)}
+ }
+ if(!clauses.length)return json({incidents:[]});
+ const sql="SELECT i.id,i.exam_id,e.title exam_title,i.student_id,i.incident_type,i.severity,i.description,i.status,i.created_at,u.full_name reporter FROM exam_incidents i JOIN exams e ON e.id=i.exam_id JOIN users u ON u.id=i.reported_by WHERE ("+clauses.join(" OR ")+") ORDER BY i.created_at DESC LIMIT 200";
+ const r=await env.DB.prepare(sql).bind(...values).all();
  return json({incidents:r.results});
 }
 if(u.pathname==="/api/ai/tutor"&&req.method==="POST"){
