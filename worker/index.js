@@ -104,6 +104,10 @@ if(u.pathname==="/api/tech/status"&&req.method==="GET"){
 }
 
 // Proctor operations: attendance and incident reporting are restricted to assigned exams.
+if(u.pathname==="/api/operations/access"&&req.method==="GET"){
+ const r=await env.DB.prepare("SELECT role_code,scope_type,scope_id FROM role_assignments WHERE user_id=? AND active=1").bind(user.id).all();
+ return json({roles:r.results,is_admin:user.role==="admin"});
+}
 if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT role_code,scope_type,scope_id FROM role_assignments WHERE user_id=? AND active=1 AND role_code IN ('proctor','test_center_coordinator','supervisor','technology_monitor')").bind(user.id).all();
  if(user.role!=="admin"&&!rows.results.length)return json({error:"Operational exam access required"},403);
