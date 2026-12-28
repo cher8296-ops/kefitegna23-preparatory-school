@@ -20,3 +20,10 @@ for (const route of [
 
 assert.match(worker, /async scheduled\(controller,env,ctx\)/, "Scheduled exam expiry handler must exist");
 assert.match(worker, /UPDATE attempts SET answers_json=.*status='in_progress'/, "Attempt finalization must be conditional");
+
+assert.match(worker, /registration_required\) VALUES/, "Exam creation must persist the registration requirement");
+assert.match(worker, /sessionEnd\|\|e\.closes_at/, "Attempt expiry must not exceed the assigned session end");
+assert.match(worker, /exam_auto_submit_held_for_answer_integrity/, "Malformed saved answers must be held for review, not silently scored");
+assert.match(worker, /Independent assessment reviewer access required/, "Appeal decisions must be separated from exam authors");
+assert.match(worker, /scoped_student\.grade=\? AND scoped_student\.section=\?/, "Section-scoped incident review must verify grade and section");
+assert.match(worker, /WHERE id=\? AND status='in_progress' AND expires_at<=\?/, "Scheduled expiry must atomically finalize only live expired attempts");
