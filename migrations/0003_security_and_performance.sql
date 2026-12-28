@@ -3,6 +3,8 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   window_started INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS exams_grade_status_idx ON exams(grade,status,opens_at,closes_at);
+-- The grade/status index is already created by 0002_security_ai_grading.sql.
+-- Use a distinct name for this covering index to avoid migration collisions.
+CREATE INDEX IF NOT EXISTS attempts_exam_status_submitted_idx ON attempts(exam_id,status,submitted_at);
 CREATE INDEX IF NOT EXISTS attempts_exam_status_idx ON attempts(exam_id,status,submitted_at);
 CREATE INDEX IF NOT EXISTS ai_usage_day_idx ON ai_usage(day_key);
