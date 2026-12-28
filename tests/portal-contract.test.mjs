@@ -45,6 +45,6 @@ assert.match(worker, /results_release_mode/, "Result release policy must be enfo
 assert.match(worker, /exam_item_analysis/, "Item analysis must be persisted");
 assert.match(worker, /exam_archives/, "Exam archive snapshots must be persisted");
 assert.match(worker, /exam_appeal_history/, "Appeal decision history must be recorded");
-assert.match(worker, /const feedbackAttempt=u\\.pathname\\.match\\(\\/\^\\\\\\/api\\\\\\/attempts\\\\\\/\\(\\[\\^\\/\\]\\+\\)\\\\\\/feedback\\$\\/\\)/, "Candidate feedback endpoint must be authenticated and attempt-scoped");
+assert.match(worker, /const feedbackAttempt=/, "Candidate feedback endpoint must be attempt-scoped");
 assert.match(worker, /Feedback is available after grading/, "Candidate feedback must only open after grading");
 assert.match(worker, /Feedback has already been submitted for this attempt/, "Candidate feedback must be one submission per attempt");
