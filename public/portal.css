@@ -2,3 +2,27 @@
 .admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}.admin-card{border:1px solid var(--line);border-radius:8px;padding:18px;background:#fbfcfe;min-width:0}.admin-card h3{margin:0 0 10px;color:var(--navy);font:700 19px Georgia,serif}.admin-card label{margin:10px 0 5px}.admin-card input,.admin-card select,.admin-card textarea{display:block;width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;background:white}.admin-card .primary{margin-top:14px}.staff-results{overflow-x:auto;margin-top:12px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:11px;border-bottom:1px solid var(--line)}th{color:var(--navy);background:#f8fafc}@media(max-width:760px){.admin-grid{grid-template-columns:1fr}.section-title{align-items:flex-start;flex-direction:column}}
 .ai-answer{white-space:pre-wrap;background:#f4f7fb;border-left:4px solid var(--gold);padding:18px;border-radius:6px;line-height:1.65;margin-top:16px}.grade-card{border:1px solid var(--line);border-radius:8px;padding:18px;margin:14px 0;background:#fbfcfe}.grade-answer{border-top:1px solid var(--line);padding:10px 0}.grade-answer label{max-width:240px}.grade-answer input{display:block;width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:6px}.grade-card textarea,#aiPrompt{display:block;width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:6px;font:inherit}.tab{white-space:nowrap}.tabs{overflow-x:auto}
 .analytics-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}.analytics-kpi{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}.analytics-kpi span,.analytics-kpi strong{display:block}.analytics-kpi span{font-size:12px;color:var(--muted)}.analytics-kpi strong{font-size:24px;color:var(--navy);font-weight:800;margin-top:6px;overflow-wrap:anywhere}.analytics-columns{display:grid;grid-template-columns:1fr 1.4fr;gap:16px;margin:18px 0}.analytics-bars{display:grid;gap:10px}.analytics-bar-row{display:grid;grid-template-columns:90px minmax(40px,1fr) 28px;gap:8px;align-items:center;font-size:12px}.analytics-track{height:12px;background:#e8edf4;border-radius:10px;overflow:hidden}.analytics-track i{display:block;height:100%;background:var(--blue);border-radius:10px}.analytics-bar-row b{text-align:right}.analytics-exams small{display:block}.analytics-table-wrap{overflow-x:auto}@media(max-width:900px){.analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-columns{grid-template-columns:1fr}}
+
+/* K23 TSM exam-centre sign-in */
+.exam-topbar{height:70px;padding:0 clamp(18px,5vw,64px);border-bottom:1px solid #e7edf5}
+.exam-topbar .mark{width:42px;height:42px;display:grid;place-items:center;padding:0;border-radius:50%;border:2px solid var(--gold);font-size:14px}
+.exam-wrap{max-width:none;min-height:calc(100vh - 70px);margin:0;padding:44px 20px 64px;display:flex;align-items:flex-start;justify-content:center;background:linear-gradient(120deg,#2686df 0%,#3268d6 52%,#5944d2 100%)}
+.exam-login{display:block;min-height:0;width:min(100%,520px);margin:58px auto 0}
+.exam-login-card{width:100%;max-width:440px!important;padding:30px 34px 32px;border:1px solid #ffffffb8;border-radius:13px;box-shadow:0 18px 55px #112a6530;background:rgba(255,255,255,.97)}
+.exam-branding{text-align:center;margin:0 auto 24px}
+.exam-crest{width:104px;height:104px;display:block;margin:0 auto 8px;filter:drop-shadow(0 3px 5px #102b4e18)}
+.exam-title{margin:0;color:#4685cb;font-size:27px;line-height:1.2;font-weight:500;letter-spacing:1px}
+.exam-subtitle{margin:4px 0 1px;color:#1c4772;font-size:10px;letter-spacing:2px;font-weight:850}
+.exam-school{margin:0;color:#64748b;font-size:11px}
+.exam-form-heading{text-align:center;margin:0 0 18px}
+.exam-form-heading .eyebrow{margin:0 0 5px;font-size:9px}
+.exam-form-heading h2{margin:0;color:#244a78;font:600 23px/1.2 Inter,system-ui,sans-serif}
+.exam-form-heading .muted{margin:6px 0 0;font-size:12px}
+.exam-login-card label{margin:14px 0 6px 3px;color:#34445a;font-size:13px}
+.exam-login-card input{height:56px;border:1px solid #edf0f5;border-radius:18px;padding:0 19px;background:#fff;box-shadow:0 7px 22px #1c477218;font-size:15px}
+.exam-login-card input:focus{outline:2px solid #8db9ec;border-color:#8db9ec}
+.exam-login-card .primary{height:54px;width:min(190px,100%);display:block;margin:24px auto 8px;border-radius:28px;background:linear-gradient(100deg,#b74bd2,#9a4bd1);box-shadow:0 9px 20px #a34dcc40;font-size:13px;letter-spacing:.4px}
+.exam-login-card .primary:hover{background:linear-gradient(100deg,#a73ec4,#8540c1)}
+.exam-login-card .message{text-align:center;margin:8px 0;min-height:18px}
+.exam-security-note{display:block;text-align:center;margin-top:10px;font-size:10px}
+@media(max-width:600px){.exam-topbar{height:62px}.exam-wrap{min-height:calc(100vh - 62px);padding:24px 16px 48px}.exam-login{margin:35px auto 0}.exam-login-card{padding:25px 23px 27px}.exam-crest{width:96px;height:96px}.exam-title{font-size:25px}}
