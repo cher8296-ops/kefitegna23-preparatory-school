@@ -46,7 +46,28 @@ $("answerForm").onsubmit=e=>{e.preventDefault();submit(false)};
 async function submit(auto){if(!current)return;clearInterval(autosaveTimer);if(!auto&&!confirm("Submit now? You cannot change your answers afterwards."))return;const answers=collectAnswers();$("examMessage").textContent="Submitting…";try{const d=await api("/attempts/"+encodeURIComponent(current.attempt_id)+"/submit",{method:"POST",body:JSON.stringify({answers})});clearInterval(timer);current=null;alert(d.status==="submitted"?"Submitted. Written answers await teacher marking.":"Examination submitted and automatically marked.");await dashboard()}catch(e){$("examMessage").textContent=e.message}}
 $("aiForm").onsubmit=async e=>{e.preventDefault();$("aiStatus").textContent="Thinking…";$("aiAnswer").classList.add("hidden");try{const d=await api("/ai/tutor",{method:"POST",body:JSON.stringify({prompt:$("aiPrompt").value,language})});$("aiAnswer").textContent=d.answer;$("aiAnswer").classList.remove("hidden");$("aiQuota").textContent="AI questions remaining today: "+d.remaining;$("aiStatus").textContent="Learning explanation generated. Check your textbook and teacher's guidance too."}catch(x){$("aiStatus").textContent=x.message}};
 $("gradingRefresh").onclick=pendingGrading;
-async function pendingGrading(){try{const d=await api("/admin/pending-grading");const box=$("gradingList");if(!d.results.length){box.textContent="No written answers are waiting for marking.";return}box.innerHTML=d.results.map(r=>'<section class="grade-card"><h4>'+esc(r.full_name)+' · '+esc(r.exam_title)+'</h4><p class="muted">'+esc(r.username)+' · Objective score '+r.objective_score+' / '+r.max_score+'</p><form data-grade="'+esc(r.attempt_id)+'">'+r.answers.map(a=>'<div class="grade-answer"><p><b>'+esc(a.prompt)+'</b></p><p>'+esc(a.answer||"(No answer)")+'</p><label>Mark (0–'+a.points+')<input type="number" min="0" max="'+a.points+'" step="0.5" name="'+esc(a.id)+'" required></label></div>').join("")+'<label>Teacher feedback (optional)<textarea name="feedback" rows="2" maxlength="1200"></textarea></label><button class="primary">Save final grade</button><p class="message"></p></form></section>').join("");box.querySelectorAll("form[data-grade]").forEach(f=>f.onsubmit=async e=>{e.preventDefault();const fd=new FormData(f),marks={};r.answers.forEach(a=>marks[a.id]=Number(fd.get(a.id)));try{const d=await api("/admin/attempts/"+encodeURIComponent(f.dataset.grade)+"/grade",{method:"POST",body:JSON.stringify({marks,feedback:fd.get("feedback")})});f.querySelector(".message").textContent="Graded: "+d.score+" / "+d.max_score;f.querySelector("button").disabled=true}catch(x){f.querySelector(".message").textContent=x.message}}})}catch(e){$("gradingList").textContent=e.message}}
+async function pendingGrading(){
+ try{
+  const d=await api("/admin/pending-grading");
+  const box=$("gradingList");
+  if(!d.results.length){box.textContent="No written answers are waiting for marking.";return}
+  box.innerHTML=d.results.map(r=>'<section class="grade-card"><h4>'+esc(r.full_name)+' · '+esc(r.exam_title)+'</h4><p class="muted">'+esc(r.username)+' · Objective score '+r.objective_score+' / '+r.max_score+'</p><form data-grade="'+esc(r.attempt_id)+'">'+r.answers.map(a=>'<div class="grade-answer"><p><b>'+esc(a.prompt)+'</b></p><p>'+esc(a.answer||"(No answer)")+'</p><label>Mark (0–'+a.points+')<input type="number" min="0" max="'+a.points+'" step="0.5" name="'+esc(a.id)+'" required></label></div>').join("")+'<label>Teacher feedback (optional)<textarea name="feedback" rows="2" maxlength="1200"></textarea></label><button class="primary">Save final grade</button><p class="message"></p></form></section>').join("");
+  box.querySelectorAll("form[data-grade]").forEach(f=>{
+   f.onsubmit=async e=>{
+    e.preventDefault();
+    const attempt=d.results.find(r=>r.attempt_id===f.dataset.grade);
+    if(!attempt)return;
+    const fd=new FormData(f),marks={};
+    attempt.answers.forEach(a=>{marks[a.id]=Number(fd.get(a.id))});
+    try{
+     const result=await api("/admin/attempts/"+encodeURIComponent(f.dataset.grade)+"/grade",{method:"POST",body:JSON.stringify({marks,feedback:fd.get("feedback")})});
+     f.querySelector(".message").textContent="Graded: "+result.score+" / "+result.max_score;
+     f.querySelector("button").disabled=true;
+    }catch(x){f.querySelector(".message").textContent=x.message}
+   };
+  });
+ }catch(e){$("gradingList").textContent=e.message}
+}
 
 (async()=>{try{me=(await api("/auth/me")).user;await dashboard()}catch{view("loginView")}})();
 const operationsPanel=$("operationsPanel");
