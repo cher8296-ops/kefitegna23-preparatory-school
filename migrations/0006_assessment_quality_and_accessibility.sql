@@ -103,10 +103,4 @@ BEGIN
   VALUES(lower(hex(randomblob(16))),NEW.id,OLD.status,NEW.status,NEW.reviewer_id,NEW.decision,COALESCE(NEW.reviewed_at,unixepoch()));
 END;
 
-CREATE TRIGGER IF NOT EXISTS exam_incident_status_history
-AFTER UPDATE OF status ON exam_incidents
-WHEN OLD.status <> NEW.status
-BEGIN
-  INSERT INTO exam_incident_history(id,incident_id,old_status,new_status,changed_by,changed_at)
-  VALUES(lower(hex(randomblob(16))),NEW.id,OLD.status,NEW.status,NULL,unixepoch());
-END;
+-- Incident history rows are written by the authorized status-transition API with the actor ID.
