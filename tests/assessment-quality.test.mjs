@@ -22,3 +22,10 @@ assert.match(worker, /Feedback has already been submitted for this attempt/);
 assert.match(worker, /Blueprint subject and grade must match the examination/);
 assert.match(worker, /discrimination_index/);
 assert.match(worker, /checksum/);
+
+assert.match(worker, /Independent assessment moderator access required/);
+assert.match(worker, /The examination author cannot moderate their own examination/);
+assert.match(worker, /Independent approval by an assessment moderator is required before publication/);
+assert.match(worker, /Blueprint mismatch for topic/);
+assert.match(worker, /results_release_mode/);
+assert.match(worker, /question_order_json/);
