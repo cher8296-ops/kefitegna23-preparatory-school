@@ -192,8 +192,10 @@ if(incidentStatus&&req.method==="POST"){
   permitted=scopes.results.some(a=>(a.scope_type==="school")||(a.scope_type==="grade"&&a.scope_id===incident.grade)||(a.scope_type==="section"&&a.scope_id===incident.grade+":"+incident.section)||(a.scope_type==="exam"&&a.scope_id===incident.exam_id));
  }
  if(!permitted)return json({error:"Incident resolution permission required"},403);
+ const oldStatus=incident.status;
  const saved=await env.DB.prepare("UPDATE exam_incidents SET status=? WHERE id=? AND status<>?").bind(b.status,incidentStatus[1],b.status).run();
  if(!saved.meta.changes)return json({updated:false,message:"Incident already has this status"});
+ await env.DB.prepare("INSERT INTO exam_incident_history(id,incident_id,old_status,new_status,changed_by,changed_at) VALUES(?,?,?,?,?,?)").bind(uid(),incidentStatus[1],oldStatus,b.status,user.id,Math.floor(Date.now()/1000)).run();
  await audit(env,user,"exam_incident_status_"+b.status,incidentStatus[1]);
  return json({updated:true,status:b.status});
 }
