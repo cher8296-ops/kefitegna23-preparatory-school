@@ -21,8 +21,10 @@ Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase 
 - AI learning coach powered by Cloudflare Workers AI (10 questions per user per day in the app)
 - Staff dashboard for creating student/teacher accounts, draft exams and questions, publishing exams, and viewing submissions
 - Role-scoped analytics dashboard: enrolment counts for administrators, exams, submissions, pending grading, graded-only average/pass rate, 14-day submission trend and per-exam performance
-- D1 tables for users, sessions, exams, questions, attempts and audit events
-- PBKDF2-SHA-256 password hashing and role checks
+- D1 tables for users, sessions, exams, questions, attempts, audit events, login throttling and scoped operational role assignments
+- PBKDF2-SHA-256 password hashing and server-side role checks
+- AAU-inspired operational governance foundation: system administrator (legacy `admin`), portal manager, test administrator, test-centre coordinator, supervisor, proctor, technology monitor and test developer role codes; scoped assignment records; role revocation; audit-event review; account activation/deactivation with session revocation
+- School administrators can assign and revoke operational roles and review recent audit events through the portal. Portal managers can manage account activation and create staff/student accounts; school-scoped test administrators can manage examinations and school-wide assessment reports.
 
 ## Cloudflare deployment (free-tier target)
 This project uses Cloudflare Workers static assets and D1. A Cloudflare account and a one-time setup by the repository owner are required. No API keys or passwords should be committed to GitHub.
@@ -60,8 +62,11 @@ Never put student personal data, passwords, or private keys in source control. T
 ## Authorization model
 - Unauthenticated requests are denied for all private API routes. Login uses a random opaque session token stored only as a SHA-256 hash in D1 and delivered as an HttpOnly, Secure, SameSite=Lax cookie.
 - Mutating browser API requests require a valid same-origin Origin header; an explicitly configured APP_ORIGIN must match exactly. The initial bootstrap endpoint is protected by the one-time setup secret and must be used only over HTTPS.
-- Administrators can create teacher/student accounts, manage all exams, see school-wide submissions and analytics, and grade written responses.
+- Administrators can create teacher/student accounts, assign/revoke operational roles, activate/deactivate accounts, review audit events, manage all exams, see school-wide submissions and analytics, and grade written responses.
 - Teachers can create student accounts only, create and manage only their own exams, and see/grade submissions for those exams. The API rejects teacher attempts to create another teacher account.
+- Portal managers receive account lifecycle and audit-review capabilities, not automatic access to exam answer keys or grading.
+- School-scoped test administrators receive examination lifecycle, school-wide results and grading permissions. Role assignments are stored separately from legacy user roles to preserve existing accounts.
 - Students can access only published exams for their own grade, start/save/submit their own attempts, and read only their own results. Student accounts are denied staff analytics and staff endpoints.
 - Login throttling, password hashing, audit events, and server-side role checks are implemented. UI hiding is not treated as a security boundary; API authorization is authoritative.
-- Remaining security work before production: run automated authorization/CSRF tests, configure Cloudflare edge rate limits/WAF, test session revocation and recovery, review audit-log access, and conduct an independent security review.
+- Important scope limitation: coordinator, supervisor, proctor, technology-monitor and test-developer role records are currently an authorization foundation only; dedicated live-session, candidate check-in, proctor incident, device-health, and scoped monitoring workflows are not yet implemented. Proctoring/biometric identity verification is not implemented. Do not assign these roles for live examinations until their workflows and endpoint-level scope checks are completed.
+- Remaining security work before production: run automated authorization/CSRF tests, configure Cloudflare edge rate limits/WAF, test session revocation and recovery, review audit-log access, add complete coordinator/proctor/technology-monitor workflows, implement backups and tested restore, and conduct an independent security review.
