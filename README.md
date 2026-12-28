@@ -33,7 +33,8 @@ This project uses Cloudflare Workers static assets and D1. A Cloudflare account 
 
 1. In Cloudflare Dashboard, open **Workers & Pages → D1 SQL Database** and create a database named `kefitegna23-tms`.
 2. Copy the database ID into `wrangler.toml`, replacing `REPLACE_WITH_D1_DATABASE_ID`.
-3. Confirm that the D1 database ID is real (the placeholder must be replaced) and that the Worker has the required bindings/secrets. The cron trigger in `wrangler.toml` runs the expiry finalizer every minute after deployment.\n4. Install Node.js and Wrangler on a trusted computer:
+3. Confirm that the D1 database ID is real (the placeholder must be replaced) and that the Worker has the required bindings/secrets. The cron trigger in `wrangler.toml` runs the expiry finalizer every minute after deployment.
+4. Install Node.js and Wrangler on a trusted computer:
    `npm install -g wrangler`
 5. Authenticate:
    `wrangler login`
