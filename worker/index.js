@@ -206,7 +206,7 @@ if(u.pathname==="/api/ai/tutor"&&req.method==="POST"){
  return json({answer,remaining:10-quota.request_count,model:"GLM-4.7-Flash"});
 }
 
-if(u.pathname==="/api/exams"&&req.method==="GET"){if(user.role!=="student")return json({error:"Student account required"},403);const r=await env.DB.prepare("SELECT e.id,e.title,e.subject,e.grade,e.instructions,e.duration_minutes,e.opens_at,e.closes_at FROM exams e WHERE e.status='published' AND e.grade=? AND e.closes_at>? AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=?) ORDER BY e.opens_at").bind(user.grade||"",Math.floor(Date.now()/1000),user.id).all();return json({exams:r.results})}
+if(u.pathname==="/api/exams"&&req.method==="GET"){if(user.role!=="student")return json({error:"Student account required"},403);const r=await env.DB.prepare("SELECT e.id,e.title,e.subject,e.grade,e.instructions,e.duration_minutes,e.opens_at,e.closes_at,e.registration_required,EXISTS(SELECT 1 FROM exam_registrations r WHERE r.exam_id=e.id AND r.student_id=? AND r.status IN ('registered','confirmed')) registered FROM exams e WHERE e.status='published' AND e.grade=? AND e.closes_at>? AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.student_id=?) ORDER BY e.opens_at").bind(user.id,user.grade||"",Math.floor(Date.now()/1000),user.id).all();return json({exams:r.results})}
 if(u.pathname==="/api/results"&&req.method==="GET"){if(user.role!=="student")return json({error:"Student account required"},403);const r=await env.DB.prepare("SELECT e.title,CASE WHEN a.status='graded' THEN a.score ELSE NULL END AS score,a.max_score,a.status,a.submitted_at FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.student_id=? AND a.status IN ('graded','submitted') ORDER BY a.started_at DESC").bind(user.id).all();return json({results:r.results})}
  const start=u.pathname.match(/^\/api\/exams\/([^/]+)\/start$/);
  if(start&&req.method==="POST"){
@@ -249,7 +249,7 @@ if(examRegister&&req.method==="POST"){
  const now=Math.floor(Date.now()/1000);
  if(!exam||exam.status!=="published"||exam.grade!==(user.grade||"")||now>=exam.closes_at)return json({error:"This examination is not open for registration"},404);
  const b=await body(req),sessionId=b?.session_id||null;
- if(sessionId){const session=await env.DB.prepare("SELECT id,capacity,status,starts_at,ends_at FROM exam_sessions WHERE id=? AND exam_id=?").bind(sessionId,exam.id).first();if(!session||session.status==="cancelled"||session.status==="completed")return json({error:"Selected session is unavailable"},400);if(session.capacity!==null){const count=await env.DB.prepare("SELECT COUNT(*) n FROM exam_registrations WHERE session_id=? AND status IN ('registered','confirmed')").bind(sessionId).first();if(count.n>=session.capacity)return json({error:"This session is full"},409)}}
+ const sessionCount=await env.DB.prepare("SELECT COUNT(*) n FROM exam_sessions WHERE exam_id=? AND status<>'cancelled'").bind(exam.id).first();if(sessionCount.n&&!sessionId)return json({error:"Select an available examination session"},400);if(sessionId){const session=await env.DB.prepare("SELECT id,capacity,status,starts_at,ends_at FROM exam_sessions WHERE id=? AND exam_id=?").bind(sessionId,exam.id).first();if(!session||session.status==="cancelled"||session.status==="completed")return json({error:"Selected session is unavailable"},400);if(session.capacity!==null){const count=await env.DB.prepare("SELECT COUNT(*) n FROM exam_registrations WHERE session_id=? AND status IN ('registered','confirmed')").bind(sessionId).first();if(count.n>=session.capacity)return json({error:"This session is full"},409)}}
  try{await env.DB.prepare("INSERT INTO exam_registrations(id,exam_id,student_id,session_id,status,registered_by) VALUES(?,?,?,?, 'registered',?)").bind(uid(),exam.id,user.id,sessionId,user.id).run()}
  catch{return json({error:"You are already registered for this examination"},409)}
  await audit(env,user,"exam_candidate_registered",exam.id);return json({registered:true},201);
@@ -294,9 +294,9 @@ if(examRegistrations&&req.method==="GET"){
 const appealAttempt=u.pathname.match(/^\/api\/attempts\/([^/]+)\/appeal$/);
 if(appealAttempt&&req.method==="POST"){
  if(user.role!=="student")return json({error:"Student account required"},403);
- const a=await env.DB.prepare("SELECT id,status,submitted_at FROM attempts WHERE id=? AND student_id=?").bind(appealAttempt[1],user.id).first();
+ const a=await env.DB.prepare("SELECT id,status,submitted_at,graded_at FROM attempts WHERE id=? AND student_id=?").bind(appealAttempt[1],user.id).first();
  if(!a||a.status!=="graded")return json({error:"Only graded attempts can be appealed"},409);
- if(Math.floor(Date.now()/1000)-(a.submitted_at||0)>7*86400)return json({error:"The seven-day appeal period has ended"},409);
+ if(Math.floor(Date.now()/1000)-(a.graded_at||a.submitted_at||0)>7*86400)return json({error:"The seven-day appeal period has ended"},409);
  const b=await body(req),reason=String(b?.reason||"").trim();if(reason.length<10||reason.length>3000)return json({error:"Appeal reason must be 10–3000 characters"},400);
  try{const id=uid();await env.DB.prepare("INSERT INTO exam_appeals(id,attempt_id,student_id,reason,submitted_at) VALUES(?,?,?,?,?)").bind(id,a.id,user.id,reason,Math.floor(Date.now()/1000)).run();await audit(env,user,"exam_appeal_submitted",id);return json({submitted:true,id},201)}catch{return json({error:"An appeal already exists for this attempt"},409)}
 }
