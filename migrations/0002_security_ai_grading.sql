@@ -1,7 +1,5 @@
--- Operational safeguards, teacher grading and AI tutor usage metering.
-ALTER TABLE attempts ADD COLUMN teacher_feedback TEXT;
-ALTER TABLE attempts ADD COLUMN graded_by TEXT REFERENCES users(id);
-ALTER TABLE attempts ADD COLUMN graded_at INTEGER;
+-- Additional operational safeguards. Grading columns and the daily AI quota table
+-- are created by 0002_ai_and_grading.sql; do not add them a second time.
 CREATE TABLE IF NOT EXISTS auth_throttle (
   throttle_key TEXT PRIMARY KEY,
   window_started INTEGER NOT NULL,
