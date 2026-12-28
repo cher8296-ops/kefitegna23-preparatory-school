@@ -358,7 +358,7 @@ if(blueprintSections&&req.method==="POST"){
  const id=uid();await env.DB.prepare("INSERT INTO exam_blueprint_sections(id,blueprint_id,topic,learning_outcome,cognitive_level,target_items,target_points) VALUES(?,?,?,?,?,?,?)").bind(id,blueprint.id,String(b.topic).trim().slice(0,160),String(b.learning_outcome||"").slice(0,500),b.cognitive_level||"understand",b.target_items,b.target_points).run();
  await audit(env,user,"exam_blueprint_section_created",id);return json({created:true,id},201);
 }
-const examBlueprint=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="blueprint"?routeParts[3]:null;
+const examBlueprint=u.pathname.startsWith("/api/admin/exams/")&&routeParts[5]==="blueprint"?routeParts[4]:null;
 if(examBlueprint&&req.method==="POST"){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
  const b=await body(req),exam=await env.DB.prepare("SELECT id,grade,subject,created_by,status FROM exams WHERE id=?").bind(examBlueprint).first();
@@ -369,7 +369,7 @@ if(examBlueprint&&req.method==="POST"){
  await env.DB.prepare("UPDATE exams SET blueprint_id=? WHERE id=? AND status='draft'").bind(blueprint.id,exam.id).run();
  await audit(env,user,"exam_blueprint_attached",exam.id);return json({updated:true});
 }
-const accommodations=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="accommodations"?routeParts[3]:null;
+const accommodations=u.pathname.startsWith("/api/admin/exams/")&&routeParts[5]==="accommodations"?routeParts[4]:null;
 if(accommodations&&["GET","POST"].includes(req.method)){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
  const exam=await env.DB.prepare("SELECT id,grade,created_by FROM exams WHERE id=?").bind(accommodations).first();if(!exam)return json({error:"Examination not found"},404);
@@ -381,7 +381,7 @@ if(accommodations&&["GET","POST"].includes(req.method)){
  const id=uid();await env.DB.prepare("INSERT INTO exam_accommodations(id,exam_id,student_id,extra_time_minutes,accessible_instructions,assistive_technology,approved_reason,approved_by) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(exam_id,student_id) DO UPDATE SET extra_time_minutes=excluded.extra_time_minutes,accessible_instructions=excluded.accessible_instructions,assistive_technology=excluded.assistive_technology,approved_reason=excluded.approved_reason,approved_by=excluded.approved_by,active=1,updated_at=CURRENT_TIMESTAMP").bind(id,exam.id,student.id,minutes,String(b.accessible_instructions||"").slice(0,1000),String(b.assistive_technology||"").slice(0,500),String(b.approved_reason).slice(0,1000),user.id).run();
  await audit(env,user,"exam_accommodation_approved",student.id);return json({saved:true},201);
 }
-const itemAnalysis=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="item-analysis"?routeParts[3]:null;
+const itemAnalysis=u.pathname.startsWith("/api/admin/exams/")&&routeParts[5]==="item-analysis"?routeParts[4]:null;
 if(itemAnalysis&&req.method==="GET"){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
  const exam=await env.DB.prepare("SELECT id,created_by FROM exams WHERE id=?").bind(itemAnalysis).first();if(!exam)return json({error:"Examination not found"},404);
@@ -400,7 +400,7 @@ if(itemAnalysis&&req.method==="GET"){
  }
  await audit(env,user,"exam_item_analysis_generated",exam.id);return json({exam_id:exam.id,graded_attempts:n,analysis});
 }
-const archiveExam=u.pathname.startsWith("/api/admin/exams/")&&routeParts[4]==="archive"?routeParts[3]:null;
+const archiveExam=u.pathname.startsWith("/api/admin/exams/")&&routeParts[5]==="archive"?routeParts[4]:null;
 if(archiveExam&&req.method==="POST"){
  if(user.role!=="admin"&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Independent assessment administrator access required"},403);
  const exam=await env.DB.prepare("SELECT * FROM exams WHERE id=? AND status<>'draft'").bind(archiveExam).first();if(!exam)return json({error:"Published or closed examination not found"},404);
