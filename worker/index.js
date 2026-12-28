@@ -113,11 +113,12 @@ if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
  if(user.role!=="admin"&&!rows.results.length)return json({error:"Operational exam access required"},403);
  const clauses=[],values=[];
  if(user.role==="admin")clauses.push("1=1");
+ const coordinatorScopes=rows.results.filter(a=>["test_center_coordinator","supervisor"].includes(a.role_code));
  for(const a of rows.results){
   if(a.role_code==="technology_monitor")continue;
   if(a.scope_type==="exam"){clauses.push("e.id=?");values.push(a.scope_id)}
   else if(a.scope_type==="grade"){clauses.push("e.grade=?");values.push(a.scope_id)}
-  else if(a.scope_type==="section"){const parts=String(a.scope_id||"").split(":");if(parts.length===2){clauses.push("e.grade=? AND EXISTS(SELECT 1 FROM users scoped WHERE scoped.role='student' AND scoped.grade=e.grade AND scoped.section=?)");values.push(parts[0],parts[1])}}
+  else if(a.scope_type==="section"&&["test_center_coordinator","supervisor"].includes(a.role_code)){const parts=String(a.scope_id||"").split(":");if(parts.length===2){clauses.push("e.grade=? AND EXISTS(SELECT 1 FROM users scoped WHERE scoped.role='student' AND scoped.grade=e.grade AND scoped.section=?)");values.push(parts[0],parts[1])}}
   else if(a.scope_type==="school")clauses.push("1=1");
  }
  if(!clauses.length)return json({exams:[]});
@@ -127,7 +128,7 @@ if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
 const proctorExam=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/(candidates|check-in|incidents)$/);
 if(proctorExam){
  const examId=proctorExam[1],action=proctorExam[2];
- const examGrade=(await env.DB.prepare("SELECT grade FROM exams WHERE id=?").bind(examId).first())?.grade; const sectionRows=await env.DB.prepare("SELECT scope_id FROM role_assignments WHERE user_id=? AND role_code IN ('test_center_coordinator','supervisor') AND scope_type='section' AND active=1").bind(user.id).all(); const sectionScopes=sectionRows.results.map(x=>{const p=String(x.scope_id||"").split(":");return p.length===2?{grade:p[0],section:p[1]}:null}).filter(Boolean); const broadAuthorized=user.role==="admin"||await hasAssignedRole(env,user,"proctor","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","grade",examGrade)||await hasAssignedRole(env,user,"supervisor","exam",examId)||await hasAssignedRole(env,user,"supervisor","grade",examGrade); const sectionOnly=!broadAuthorized&&sectionScopes.length>0; const authorized=broadAuthorized||sectionOnly;
+ const examGrade=(await env.DB.prepare("SELECT grade FROM exams WHERE id=?").bind(examId).first())?.grade; const sectionRows=await env.DB.prepare("SELECT role_code,scope_type,scope_id FROM role_assignments WHERE user_id=? AND active=1 AND role_code IN ('test_center_coordinator','supervisor')").bind(user.id).all(); const sectionScopes=sectionRows.results.filter(x=>x.scope_type==="section").map(x=>{const p=String(x.scope_id||"").split(":");return p.length===2?{grade:p[0],section:p[1]}:null}).filter(Boolean); const broadAuthorized=user.role==="admin"||await hasAssignedRole(env,user,"proctor","exam",examId)||sectionRows.results.some(x=>x.scope_type==="exam"&&x.scope_id===examId)||sectionRows.results.some(x=>x.scope_type==="grade"&&x.scope_id===examGrade); const sectionOnly=!broadAuthorized&&sectionScopes.length>0; const authorized=broadAuthorized||sectionOnly;
  if(!authorized)return json({error:"You are not assigned to this examination"},403);
  const exam=await env.DB.prepare("SELECT id,title,grade,status FROM exams WHERE id=?").bind(examId).first();
  if(!exam)return json({error:"Examination not found"},404);
