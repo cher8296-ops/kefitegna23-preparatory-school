@@ -1,6 +1,6 @@
 # Kefitegna23 Preparatory School
 
-Bilingual public website and a first-phase digital Teaching & Learning Management System (TMS) for **Kefitegna23 Preparatory School**.
+Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase digital Teaching & Learning Management System (TMS) for **Kefitegna23 Preparatory School**.
 
 ## Project structure
 - `public/`: public website and student/staff portal assets
@@ -9,7 +9,8 @@ Bilingual public website and a first-phase digital Teaching & Learning Managemen
 - `wrangler.toml`: Worker, static assets and D1 configuration
 
 ## Current implementation
-- Responsive school homepage, with a portal link
+- Responsive trilingual school homepage (English, Afaan Oromoo, Amharic), with a portal link
+- Portal language selector for English, Afaan Oromoo and Amharic; core navigation, login, exam and staff labels have initial Amharic translations
 - TMS login using HttpOnly secure session cookies
 - Student dashboard, scheduled exams, countdown and submission
 - MCQ and true/false automatic marking
@@ -40,7 +41,7 @@ This project uses Cloudflare Workers static assets and D1. A Cloudflare account 
 Cloudflare currently lists a Workers Free allowance of 100,000 Worker requests per day and D1 free limits of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage. Limits are shared/account-wide and may change; if exceeded, database operations can pause until the daily reset. A free `.workers.dev` address is available; a custom domain normally requires owning a domain. Review current Cloudflare pricing before launch.
 
 ## Important launch checklist
-This repository is a development foundation, not yet an independently audited production examination platform. Before real student records or high-stakes exams:
+This repository is a development foundation, not yet an independently audited production examination platform. The Amharic interface is an initial translation pass and should receive review by a fluent Amharic-speaking school representative before public launch. Before real student records or high-stakes exams:
 - test every workflow on real Android phones, tablets and computers;
 - add rate limiting and stronger abuse protection to login and bootstrap routes;
 - implement written-answer review/marking, exam resumption after browser interruption, exports and scheduled backups;
