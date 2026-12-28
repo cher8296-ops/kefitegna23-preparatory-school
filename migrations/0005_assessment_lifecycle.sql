@@ -103,4 +103,5 @@ CREATE INDEX IF NOT EXISTS exam_moderation_exam_idx ON exam_moderation(exam_id,r
 
 ALTER TABLE exams ADD COLUMN blueprint_id TEXT REFERENCES exam_blueprints(id);
 ALTER TABLE exams ADD COLUMN version_number INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE exams ADD COLUMN registration_required INTEGER NOT NULL DEFAULT 0 CHECK(registration_required IN (0,1));
 ALTER TABLE attempts ADD COLUMN session_id TEXT REFERENCES exam_sessions(id);
