@@ -8,3 +8,10 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   request_count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id, day_key)
 );
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  login_key TEXT PRIMARY KEY,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  window_started INTEGER NOT NULL,
+  blocked_until INTEGER NOT NULL DEFAULT 0
+);
