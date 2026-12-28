@@ -117,7 +117,7 @@ if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
   if(a.role_code==="technology_monitor")continue;
   if(a.scope_type==="exam"){clauses.push("e.id=?");values.push(a.scope_id)}
   else if(a.scope_type==="grade"){clauses.push("e.grade=?");values.push(a.scope_id)}
-  else if(a.scope_type==="section"){clauses.push("EXISTS(SELECT 1 FROM users scoped WHERE scoped.role='student' AND scoped.grade=e.grade AND scoped.section=?)");values.push(a.scope_id)}
+  else if(a.scope_type==="section"){const parts=String(a.scope_id||"").split(":");if(parts.length===2){clauses.push("e.grade=? AND EXISTS(SELECT 1 FROM users scoped WHERE scoped.role='student' AND scoped.grade=e.grade AND scoped.section=?)");values.push(parts[0],parts[1])}}
   else if(a.scope_type==="school")clauses.push("1=1");
  }
  if(!clauses.length)return json({exams:[]});
@@ -127,19 +127,19 @@ if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
 const proctorExam=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/(candidates|check-in|incidents)$/);
 if(proctorExam){
  const examId=proctorExam[1],action=proctorExam[2];
- const examGrade=(await env.DB.prepare("SELECT grade FROM exams WHERE id=?").bind(examId).first())?.grade; const sectionRows=await env.DB.prepare("SELECT scope_id FROM role_assignments WHERE user_id=? AND role_code IN ('test_center_coordinator','supervisor') AND scope_type='section' AND active=1").bind(user.id).all(); const sectionScopes=sectionRows.results.map(x=>x.scope_id); const broadAuthorized=user.role==="admin"||await hasAssignedRole(env,user,"proctor","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","grade",examGrade)||await hasAssignedRole(env,user,"supervisor","exam",examId)||await hasAssignedRole(env,user,"supervisor","grade",examGrade); const sectionOnly=!broadAuthorized&&sectionScopes.length>0; const authorized=broadAuthorized||sectionOnly;
+ const examGrade=(await env.DB.prepare("SELECT grade FROM exams WHERE id=?").bind(examId).first())?.grade; const sectionRows=await env.DB.prepare("SELECT scope_id FROM role_assignments WHERE user_id=? AND role_code IN ('test_center_coordinator','supervisor') AND scope_type='section' AND active=1").bind(user.id).all(); const sectionScopes=sectionRows.results.map(x=>{const p=String(x.scope_id||"").split(":");return p.length===2?{grade:p[0],section:p[1]}:null}).filter(Boolean); const broadAuthorized=user.role==="admin"||await hasAssignedRole(env,user,"proctor","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","grade",examGrade)||await hasAssignedRole(env,user,"supervisor","exam",examId)||await hasAssignedRole(env,user,"supervisor","grade",examGrade); const sectionOnly=!broadAuthorized&&sectionScopes.length>0; const authorized=broadAuthorized||sectionOnly;
  if(!authorized)return json({error:"You are not assigned to this examination"},403);
  const exam=await env.DB.prepare("SELECT id,title,grade,status FROM exams WHERE id=?").bind(examId).first();
  if(!exam)return json({error:"Examination not found"},404);
  if(action==="candidates"&&req.method==="GET"){
   const rows=await env.DB.prepare("SELECT u.id student_id,u.username,u.full_name,u.grade,u.section,COALESCE(att.status,'not_checked_in') attendance_status,CASE WHEN a.id IS NULL THEN 'not_started' ELSE a.status END attempt_status FROM users u LEFT JOIN exam_attendance att ON att.exam_id=? AND att.student_id=u.id LEFT JOIN attempts a ON a.exam_id=? AND a.student_id=u.id WHERE u.role='student' AND u.active=1 AND u.grade=? ORDER BY u.section,u.full_name").bind(examId,examId,exam.grade).all();
-  return json({exam,candidates:sectionOnly?rows.results.filter(x=>sectionScopes.includes(x.section)):rows.results});
+  return json({exam,candidates:sectionOnly?rows.results.filter(x=>sectionScopes.some(sc=>sc.grade===exam.grade&&sc.section===x.section)):rows.results});
  }
  if(action==="check-in"&&req.method==="POST"){
   const b=await body(req),allowed=["present","absent","identity_checked"];
   if(!b?.student_id||!allowed.includes(b.status))return json({error:"Student and a valid attendance status are required"},400);
   const student=await env.DB.prepare("SELECT id,section FROM users WHERE id=? AND role='student' AND active=1 AND grade=?").bind(b.student_id,exam.grade).first();
-  if(sectionOnly&&!sectionScopes.includes(student?.section))return json({error:"You are not assigned to this student section"},403);
+  if(sectionOnly&&!student)return json({error:"Student is not enrolled in this examination grade"},404);if(sectionOnly&&!sectionScopes.some(sc=>sc.grade===exam.grade&&sc.section===student.section))return json({error:"You are not assigned to this student section"},403);
   if(!student)return json({error:"Student is not enrolled in this examination grade"},404);
   await env.DB.prepare("INSERT INTO exam_attendance(id,exam_id,student_id,status,checked_by,notes) VALUES(?,?,?,?,?,?) ON CONFLICT(exam_id,student_id) DO UPDATE SET status=excluded.status,checked_by=excluded.checked_by,notes=excluded.notes,checked_at=CURRENT_TIMESTAMP").bind(uid(),examId,b.student_id,b.status,user.id,String(b.notes||"").slice(0,500)).run();
   await audit(env,user,"exam_attendance_"+b.status,b.student_id);
@@ -148,7 +148,7 @@ if(proctorExam){
  if(action==="incidents"&&req.method==="POST"){
   const b=await body(req),types=["technical","identity","conduct","accessibility","other"],levels=["low","medium","high","critical"];
   if(!b?.incident_type||!types.includes(b.incident_type)||!levels.includes(b.severity)||!String(b.description||"").trim())return json({error:"Incident type, severity and description are required"},400);
-  if(b.student_id){const incidentStudent=await env.DB.prepare("SELECT id,section FROM users WHERE id=? AND role='student' AND grade=?").bind(b.student_id,exam.grade).first();if(!incidentStudent)return json({error:"Student does not belong to this exam grade"},404);if(sectionOnly&&!sectionScopes.includes(incidentStudent.section))return json({error:"You are not assigned to this student section"},403);}
+  if(b.student_id){const incidentStudent=await env.DB.prepare("SELECT id,section FROM users WHERE id=? AND role='student' AND grade=?").bind(b.student_id,exam.grade).first();if(!incidentStudent)return json({error:"Student does not belong to this exam grade"},404);if(sectionOnly&&!sectionScopes.some(sc=>sc.grade===exam.grade&&sc.section===incidentStudent.section))return json({error:"You are not assigned to this student section"},403);}
   const id=uid();await env.DB.prepare("INSERT INTO exam_incidents(id,exam_id,student_id,reported_by,incident_type,severity,description) VALUES(?,?,?,?,?,?,?)").bind(id,examId,b.student_id||null,user.id,b.incident_type,b.severity,String(b.description).slice(0,2000)).run();
   await audit(env,user,"exam_incident_reported",id);
   return json({created:true,id},201);
@@ -166,7 +166,7 @@ if(u.pathname==="/api/proctor/incidents"&&req.method==="GET"){
   if(a.scope_type==="school")clauses.push("1=1");
   else if(a.scope_type==="exam"){clauses.push("i.exam_id=?");values.push(a.scope_id)}
   else if(a.scope_type==="grade"){clauses.push("e.grade=?");values.push(a.scope_id)}
-  else if(a.scope_type==="section"){clauses.push("EXISTS(SELECT 1 FROM users scoped_student WHERE scoped_student.id=i.student_id AND scoped_student.section=?)");values.push(a.scope_id)}
+  else if(a.scope_type==="section"){const parts=String(a.scope_id||"").split(":");if(parts.length===2){clauses.push("e.grade=? AND EXISTS(SELECT 1 FROM users scoped_student WHERE scoped_student.id=i.student_id AND scoped_student.section=?)");values.push(parts[0],parts[1])}}
  }
  if(!clauses.length)return json({incidents:[]});
  const sql="SELECT i.id,i.exam_id,e.title exam_title,i.student_id,i.incident_type,i.severity,i.description,i.status,i.created_at,u.full_name reporter FROM exam_incidents i JOIN exams e ON e.id=i.exam_id JOIN users u ON u.id=i.reported_by WHERE ("+clauses.join(" OR ")+") ORDER BY i.created_at DESC LIMIT 200";
