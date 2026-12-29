@@ -76,6 +76,8 @@ async function start(id){
  if(now>=exam.closes_at){alert("The examination closing time has passed.");await exams();return}
  if(now<exam.opens_at){alert("This examination opens at "+new Date(exam.opens_at*1000).toLocaleString()+".");return}
  if(now>=exam.closes_at){alert("The examination closing time has passed.");await exams();return}
+ if(now<exam.opens_at){alert("This examination opens at "+new Date(exam.opens_at*1000).toLocaleString()+".");return}
+ if(now>=exam.closes_at){alert("The examination closing time has passed.");await exams();return}
  const instructions=exam.instructions||"Answer all questions. Your answers are saved automatically. You can move between questions and return to unanswered items before submitting.";
  const identity="Candidate: "+(me?.full_name||"")+(me?.username?" · ID: "+me.username:"")+"\nExamination: "+exam.title+"\nSubject: "+exam.subject+" · Grade: "+exam.grade+"\nDuration: "+exam.duration_minutes+" minutes\n\nInstructions:\n"+instructions+"\n\nPress OK only when you are ready to begin. The timer starts immediately.";
  if(!confirm(identity))return;
