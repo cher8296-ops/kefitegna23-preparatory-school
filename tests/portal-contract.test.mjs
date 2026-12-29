@@ -48,3 +48,11 @@ assert.match(worker, /exam_appeal_history/, "Appeal decision history must be rec
 assert.match(worker, /const feedbackAttempt=/, "Candidate feedback endpoint must be attempt-scoped");
 assert.match(worker, /Feedback is available after grading/, "Candidate feedback must only open after grading");
 assert.match(worker, /Feedback has already been submitted for this attempt/, "Candidate feedback must be one submission per attempt");
+
+assert.match(worker, /Examination has not opened yet/, "API must reject starting an exam before opening time");
+assert.match(worker, /Examination closing time has passed/, "API must reject starting an exam after closing time");
+assert.match(js, /now<exam\.opens_at/, "Student portal must prevent premature exam start");
+assert.match(js, /now>=exam\.closes_at/, "Student portal must prevent late exam start");
+assert.match(js, /questionNav/, "Student portal must provide question navigation");
+assert.match(js, /All answers saved/, "Student portal must report autosave success");
+assert.match(js, /beforeunload/, "Student portal must warn before leaving an active attempt");
