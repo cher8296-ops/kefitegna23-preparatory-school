@@ -26,3 +26,14 @@
 .exam-login-card .message{text-align:center;margin:8px 0;min-height:18px}
 .exam-security-note{display:block;text-align:center;margin-top:10px;font-size:10px}
 @media(max-width:600px){.exam-topbar{height:62px}.exam-wrap{min-height:calc(100vh - 62px);padding:24px 16px 48px}.exam-login{margin:35px auto 0}.exam-login-card{padding:25px 23px 27px}.exam-crest{width:96px;height:96px}.exam-title{font-size:25px}}
+
+.exam-progress{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);padding:10px 0}
+.question-nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 20px}
+.question-nav button{min-width:40px;min-height:40px;border:1px solid #b8c4d3;border-radius:7px;background:#fff;color:#173451;font-weight:700}
+.question-nav button.answered{background:#e4f5e9;border-color:#25834b;color:#155b31}
+.question-nav button.unanswered{background:#fff0f0;border-color:#c45a5a;color:#8d2929}
+.question-nav button[aria-current="step"]{outline:3px solid #d4a642;outline-offset:2px}
+.question[hidden]{display:none}
+.exam-navigation{display:flex;justify-content:space-between;gap:12px;margin:20px 0}
+.exam-navigation button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:600px){.question-nav button{min-width:36px;min-height:36px}.exam-progress{font-size:12px}}
