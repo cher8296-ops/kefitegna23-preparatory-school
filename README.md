@@ -64,6 +64,10 @@ This repository is an evolving development foundation, not yet an independently 
 Never put student personal data, passwords, or private keys in source control. The school should control administrator accounts and all student-data access.
 
 
+## AAU TMS workflow benchmark
+
+See [`docs/aau-tsm-benchmark.md`](docs/aau-tsm-benchmark.md) for a documented comparison against publicly described AAU Digital Learning Assessment workflows, the current K23 implementation status, gaps, and release gates. This is an independent implementation; no AAU private source code or credentials are copied.
+
 ## Authorization model
 - Unauthenticated requests are denied for all private API routes. Login uses a random opaque session token stored only as a SHA-256 hash in D1 and delivered as an HttpOnly, Secure, SameSite=Lax cookie.
 - Mutating browser API requests require a valid same-origin Origin header; an explicitly configured APP_ORIGIN must match exactly. The initial bootstrap endpoint is protected by the one-time setup secret and must be used only over HTTPS.
