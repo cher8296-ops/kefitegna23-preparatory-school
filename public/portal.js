@@ -11,10 +11,11 @@ $("loginForm").onsubmit=async e=>{e.preventDefault();$("loginMessage").textConte
 $("logout").onclick=async()=>{try{await api("/auth/logout",{method:"POST",body:"{}"})}catch{}me=null;$("logout").classList.add("hidden");view("loginView")};
 async function dashboard(){view("dashboard");$("logout").classList.remove("hidden");const roleSelect=$("userForm").elements.role;const teacherOption=[...roleSelect.options].find(o=>o.value==="teacher");if(me.role==="teacher"){if(teacherOption)teacherOption.disabled=true;roleSelect.value="student";$("userForm").querySelector("h3").textContent="Create student account"}else{if(teacherOption)teacherOption.disabled=false;$("userForm").querySelector("h3").textContent="Create student or teacher"}$("welcome").textContent="Welcome, "+me.full_name;$("profile").textContent=[me.username,me.role,me.grade&&("Grade "+me.grade),me.section&&("Section "+me.section)].filter(Boolean).join(" · ");$("staffTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));await exams();await results();$("analyticsTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));operationsPanel?.classList.toggle("hidden",me.role!=="admin");try{const access=await api("/operations/access");const canOperate=access.is_admin||access.roles.some(r=>["proctor","test_center_coordinator","supervisor","technology_monitor"].includes(r.role_code));$("operationsTab").classList.toggle("hidden",!canOperate)}catch{$("operationsTab").classList.add("hidden")}if(me.role==="admin"){loadRoleAssignments();loadVenues()}}
 $("refresh").onclick=exams;
+let availableExams=[];
 async function exams(){
  const box=$("examList");box.textContent="Loading…";
  try{
-  const d=await api("/exams");
+  const d=await api("/exams");availableExams=d.exams||[];
   box.innerHTML=d.exams.length?d.exams.map(x=>'<article class="exam-card"><div><h3>'+esc(x.title)+'</h3><p>'+esc(x.subject)+' · Grade '+esc(x.grade)+' · '+x.duration_minutes+' minutes</p><p>Opens: '+new Date(x.opens_at*1000).toLocaleString()+'</p>'+(x.registration_required?'<p class="muted">'+(x.registered?'Registration confirmed':'Registration required before starting')+'</p>':'')+'<div id="register-'+esc(x.id)+'" class="registration-control"></div></div>'+(x.registration_required&&!x.registered?'<button data-register="'+esc(x.id)+'">Register</button>':'<button data-start="'+esc(x.id)+'">View & start</button>')+'</article>').join(""):"<p class='muted'>No examinations are currently available.</p>";
   box.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>start(b.dataset.start));
   box.querySelectorAll("[data-register]").forEach(b=>b.onclick=async()=>{
@@ -67,13 +68,128 @@ async function loadAnalytics(){
 }
 $("staffRefresh").onclick=staffResults;
 async function staffResults(){try{const d=await api("/admin/results");$("staffResults").innerHTML=d.results.length?'<table><thead><tr><th>Student</th><th>Exam</th><th>Score</th><th>Status</th></tr></thead><tbody>'+d.results.map(x=>'<tr><td>'+esc(x.full_name)+' ('+esc(x.username)+')</td><td>'+esc(x.title)+'</td><td>'+(x.score===null?"—":x.score+" / "+x.max_score)+'</td><td>'+esc(x.status)+'</td></tr>').join("")+'</tbody></table>':"<p class='muted'>No submissions yet.</p>"}catch(e){$("staffResults").textContent=e.message}}
-async function start(id){if(!confirm("Read the instructions carefully. Start this examination now?"))return;try{current=await api("/exams/"+encodeURIComponent(id)+"/start",{method:"POST",body:"{}"});$("examTitle").textContent=current.exam.title;$("examMeta").textContent=current.exam.subject+" · "+current.exam.duration_minutes+" minutes";$("examInstructions").textContent=current.exam.instructions||"Answer all questions and submit before time expires.";const q=$("questions");q.innerHTML=current.questions.map((x,i)=>{const opts=x.question_type==="true_false"?["True","False"]:x.options;return '<article class="question"><h3>'+(i+1)+". "+esc(x.prompt)+' <span class="muted">('+x.points+' points)</span></h3>'+(x.question_type==="short_answer"?'<textarea name="'+esc(x.id)+'" rows="3" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:6px"></textarea>':opts.map(o=>'<label class="option"><input type="radio" name="'+esc(x.id)+'" value="'+esc(o)+'"> '+esc(o)+'</label>').join(""))+"</article>"}).join("");if(current.saved_answers){current.questions.forEach(q=>{const v=current.saved_answers[q.id];if(v===undefined)return;const area=document.querySelector("textarea[name="+CSS.escape(q.id)+"]");const radios=[...document.querySelectorAll('input[type="radio"]')].filter(x=>x.name===q.id);const selected=radios.find(x=>x.value===String(v));if(selected)selected.checked=true;else if(area)area.value=v})}view("examView");countdown(current.expires_at);startAutosave()}catch(e){alert(e.message);await exams()}}
-let autosaveTimer=null;
-function collectAnswers(){const answers={};if(!current)return answers;current.questions.forEach(q=>{const selected=[...document.querySelectorAll('input[type="radio"]')].find(x=>x.name===q.id&&x.checked);const area=document.querySelector("textarea[name="+CSS.escape(q.id)+"]");answers[q.id]=selected?selected.value:(area?area.value:"")});return answers}
-function startAutosave(){clearInterval(autosaveTimer);autosaveTimer=setInterval(async()=>{if(!current)return;try{await api("/attempts/"+encodeURIComponent(current.attempt_id)+"/save",{method:"POST",body:JSON.stringify({answers:collectAnswers()})});$("examMessage").textContent="Answers saved securely."}catch(e){$("examMessage").textContent="Save warning: "+e.message}},15000)}
-function countdown(end){clearInterval(timer);const tick=()=>{const n=Math.max(0,end-Math.floor(Date.now()/1000));$("timer").textContent=String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");if(!n){clearInterval(timer);submit(true)}};tick();timer=setInterval(tick,1000)}
+async function start(id){
+ const exam=availableExams.find(x=>x.id===id);
+ if(!exam){alert("Examination details are unavailable. Refresh the exam list.");return}
+ const now=Math.floor(Date.now()/1000);
+ if(now<exam.opens_at){alert("This examination opens at "+new Date(exam.opens_at*1000).toLocaleString()+".");return}
+ if(now>=exam.closes_at){alert("The examination closing time has passed.");await exams();return}
+ const instructions=exam.instructions||"Answer all questions. Your answers are saved automatically. You can move between questions and return to unanswered items before submitting.";
+ const identity="Candidate: "+(me?.full_name||"")+(me?.username?" · ID: "+me.username:"")+"\nExamination: "+exam.title+"\nSubject: "+exam.subject+" · Grade: "+exam.grade+"\nDuration: "+exam.duration_minutes+" minutes\n\nInstructions:\n"+instructions+"\n\nPress OK only when you are ready to begin. The timer starts immediately.";
+ if(!confirm(identity))return;
+ try{
+  current=await api("/exams/"+encodeURIComponent(id)+"/start",{method:"POST",body:"{}"});
+  currentQuestionIndex=0;submitting=false;saveInFlight=false;saveQueued=false;
+  $("examTitle").textContent=current.exam.title;
+  $("examMeta").textContent=current.exam.subject+" · "+current.exam.duration_minutes+" minutes · Candidate: "+(me?.full_name||me?.username||"");
+  $("examInstructions").textContent=current.exam.instructions||"Answer all questions and submit before time expires.";
+  const q=$("questions");
+  q.innerHTML=current.questions.map((x,i)=>{
+   const opts=x.question_type==="true_false"?["True","False"]:x.options;
+   const answer=x.question_type==="short_answer"
+    ?'<textarea name="'+esc(x.id)+'" rows="4" maxlength="5000" aria-label="Answer to question '+(i+1)+'" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:6px"></textarea>'
+    :opts.map(o=>'<label class="option"><input type="radio" name="'+esc(x.id)+'" value="'+esc(o)+'"> '+esc(o)+'</label>').join("");
+   return '<article class="question" data-question-index="'+i+'" aria-label="Question '+(i+1)+'"><h3>'+(i+1)+". "+esc(x.prompt)+' <span class="muted">('+x.points+' points)</span></h3>'+answer+'</article>';
+  }).join("");
+  if(current.saved_answers){
+   current.questions.forEach(question=>{
+    const v=current.saved_answers[question.id];if(v===undefined)return;
+    const area=document.querySelector("textarea[name="+CSS.escape(question.id)+"]");
+    const radios=[...document.querySelectorAll('input[type="radio"]')].filter(x=>x.name===question.id);
+    const selected=radios.find(x=>x.value===String(v));
+    if(selected)selected.checked=true;else if(area)area.value=v;
+   });
+  }
+  $("questionNav").innerHTML=current.questions.map((question,i)=>'<button type="button" data-q-index="'+i+'" aria-label="Go to question '+(i+1)+'">'+(i+1)+'</button>').join("");
+  $("questionNav").querySelectorAll("[data-q-index]").forEach(button=>button.onclick=()=>showQuestion(Number(button.dataset.qIndex)));
+  $("previousQuestion").onclick=()=>showQuestion(currentQuestionIndex-1);
+  $("nextQuestion").onclick=()=>showQuestion(currentQuestionIndex+1);
+  $("questions").addEventListener("change",onAnswerChanged);
+  $("questions").addEventListener("input",onAnswerChanged);
+  view("examView");showQuestion(0);countdown(current.expires_at);startAutosave();
+  $("examMessage").textContent="Exam started. Answers are saved automatically; check the save status before leaving.";
+ }catch(e){current=null;alert(e.message);await exams()}
+}
+let currentQuestionIndex=0,autosaveTimer=null,saveDebounce=null,saveInFlight=false,saveQueued=false,submitting=false;
+function collectAnswers(){
+ const answers={};if(!current)return answers;
+ current.questions.forEach(q=>{
+  const selected=[...document.querySelectorAll('input[type="radio"]')].find(x=>x.name===q.id&&x.checked);
+  const area=document.querySelector("textarea[name="+CSS.escape(q.id)+"]");
+  answers[q.id]=selected?selected.value:(area?area.value:"");
+ });return answers;
+}
+function showQuestion(index){
+ if(!current)return;
+ const total=current.questions.length;currentQuestionIndex=Math.max(0,Math.min(total-1,index));
+ document.querySelectorAll(".question").forEach((el,i)=>{el.hidden=i!==currentQuestionIndex});
+ $("previousQuestion").disabled=currentQuestionIndex===0;
+ $("nextQuestion").disabled=currentQuestionIndex===total-1;
+ $("questionNav").querySelectorAll("[data-q-index]").forEach((button,i)=>{
+  const value=collectAnswers()[current.questions[i].id]||"";
+  button.classList.toggle("answered",!!String(value).trim());
+  button.classList.toggle("unanswered",!String(value).trim());
+  if(i===currentQuestionIndex)button.setAttribute("aria-current","step");else button.removeAttribute("aria-current");
+ });
+ const answers=collectAnswers(),count=Object.values(answers).filter(v=>String(v).trim()).length;
+ $("answerProgress").textContent=count+" of "+total+" answered";
+}
+function onAnswerChanged(){
+ showQuestion(currentQuestionIndex);
+ $("saveState").textContent="Unsaved changes — saving…";
+ clearTimeout(saveDebounce);saveDebounce=setTimeout(()=>saveAnswers(),500);
+}
+async function saveAnswers(){
+ if(!current||submitting)return;
+ if(saveInFlight){saveQueued=true;return}
+ saveInFlight=true;saveQueued=false;
+ try{
+  await api("/attempts/"+encodeURIComponent(current.attempt_id)+"/save",{method:"POST",body:JSON.stringify({answers:collectAnswers()})});
+  $("saveState").textContent="All answers saved · "+new Date().toLocaleTimeString();
+ }catch(e){
+  $("saveState").textContent="Save failed: "+e.message+" — retrying automatically";
+  $("examMessage").textContent="Keep this page open. Your active attempt can be resumed; do not assume unsaved answers are stored.";
+ }finally{
+  saveInFlight=false;
+  if(saveQueued&&current&&!submitting)saveAnswers();
+ }
+}
+function startAutosave(){
+ clearInterval(autosaveTimer);clearTimeout(saveDebounce);
+ autosaveTimer=setInterval(()=>saveAnswers(),10000);
+}
+function countdown(end){
+ clearInterval(timer);
+ const tick=()=>{
+  const n=Math.max(0,end-Math.floor(Date.now()/1000));
+  $("timer").textContent=String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+  if(!n){clearInterval(timer);submit(true)}
+ };
+ tick();timer=setInterval(tick,1000);
+}
 $("answerForm").onsubmit=e=>{e.preventDefault();submit(false)};
-async function submit(auto){if(!current)return;clearInterval(autosaveTimer);if(!auto&&!confirm("Submit now? You cannot change your answers afterwards."))return;const answers=collectAnswers();$("examMessage").textContent="Submitting…";try{const d=await api("/attempts/"+encodeURIComponent(current.attempt_id)+"/submit",{method:"POST",body:JSON.stringify({answers})});clearInterval(timer);current=null;alert(d.status==="submitted"?"Submitted. Written answers await teacher marking.":"Examination submitted and automatically marked.");await dashboard()}catch(e){$("examMessage").textContent=e.message}}
+async function submit(auto){
+ if(!current||submitting)return;
+ if(!auto&&!confirm("Submit now? You cannot change your answers afterwards."))return;
+ submitting=true;clearInterval(autosaveTimer);clearTimeout(saveDebounce);
+ $("examMessage").textContent=auto?"Time is up. Submitting saved answers…":"Submitting…";
+ try{
+  const answers=collectAnswers();
+  await api("/attempts/"+encodeURIComponent(current.attempt_id)+"/save",{method:"POST",body:JSON.stringify({answers})}).catch(()=>null);
+  const d=await api("/attempts/"+encodeURIComponent(current.attempt_id)+"/submit",{method:"POST",body:JSON.stringify({answers})});
+  clearInterval(timer);current=null;submitting=false;
+  $("examMessage").textContent=d.status==="submitted"?"Submitted. Written answers await teacher marking.":"Examination submitted and automatically marked.";
+  alert(d.status==="submitted"?"Submitted. Written answers await teacher marking.":"Examination submitted and automatically marked.");
+  await dashboard();
+ }catch(e){
+  submitting=false;
+  $("examMessage").textContent="Submission was not confirmed: "+e.message+". Your attempt remains available until its server deadline; retry submission now.";
+  startAutosave();
+ }
+}
+window.addEventListener("beforeunload",event=>{if(current){event.preventDefault();event.returnValue=""}});
+window.addEventListener("online",()=>{if(current){$("saveState").textContent="Connection restored — saving answers…";saveAnswers()}});
+window.addEventListener("offline",()=>{if(current){$("saveState").textContent="Offline — answers cannot reach the server until connection returns."}});
 $("aiForm").onsubmit=async e=>{e.preventDefault();$("aiStatus").textContent="Thinking…";$("aiAnswer").classList.add("hidden");try{const d=await api("/ai/tutor",{method:"POST",body:JSON.stringify({prompt:$("aiPrompt").value,language})});$("aiAnswer").textContent=d.answer;$("aiAnswer").classList.remove("hidden");$("aiQuota").textContent="AI questions remaining today: "+d.remaining;$("aiStatus").textContent="Learning explanation generated. Check your textbook and teacher's guidance too."}catch(x){$("aiStatus").textContent=x.message}};
 $("gradingRefresh").onclick=pendingGrading;
 async function pendingGrading(){
