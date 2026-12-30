@@ -1,0 +1,27 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const worker = readFileSync("worker/index.js", "utf8");
+const schema = readFileSync("migrations/0010_secure_question_bank.sql", "utf8");
+
+for (const route of [
+  "/api/admin/question-bank",
+  "/api/admin/question-bank/([^/]+)/review",
+  "/api/admin/question-bank/([^/]+)/add-to-exam"
+]) assert.ok(worker.includes(route), `Missing question-bank route: ${route}`);
+
+for (const field of [
+  "created_by", "subject", "grade", "question_type", "correct_answer",
+  "reviewed_by", "reviewed_at", "review_notes", "status"
+]) assert.match(schema, new RegExp("\\b" + field + "\\b"), `Question-bank schema missing ${field}`);
+
+assert.match(worker, /Authors cannot approve their own question-bank items/);
+assert.match(worker, /Independent question-bank reviewer access required/);
+assert.match(worker, /Only approved question-bank items can be added to an examination/);
+assert.match(worker, /Question-bank subject and grade must match the examination/);
+assert.match(worker, /question_bank_item_added_to_exam/);
+assert.match(worker, /question_bank_item_created/);
+assert.match(worker, /question_bank_item_\+status/);
+assert.match(worker, /new Set\(b\.options\.map\(x => x\.trim\(\)\)\)/);
+assert.match(schema, /CHECK\(status IN \\('draft','approved','changes_required','retired'\\)\)/);
+assert.match(schema, /CHECK\(question_type IN \\('mcq','true_false','short_answer'\\)\)/);
