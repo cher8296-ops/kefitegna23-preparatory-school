@@ -23,5 +23,5 @@ assert.match(worker, /question_bank_item_added_to_exam/);
 assert.match(worker, /question_bank_item_created/);
 assert.match(worker, /question_bank_item_\+status/);
 assert.match(worker, /new Set\(b\.options\.map\(x => x\.trim\(\)\)\)/);
-assert.match(schema, /CHECK\(status IN \\('draft','approved','changes_required','retired'\\)\)/);
-assert.match(schema, /CHECK\(question_type IN \\('mcq','true_false','short_answer'\\)\)/);
+assert.ok(schema.includes("CHECK(status IN ('draft','approved','changes_required','retired'))"));
+assert.ok(schema.includes("CHECK(question_type IN ('mcq','true_false','short_answer'))"));
