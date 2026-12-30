@@ -322,7 +322,7 @@ async function loadMyTimetable(){
 }
 $("studentTimetableLoad").onclick=loadMyTimetable;
 async function loadTimetable(){
- try{const q=new URLSearchParams();if($("timetableDate").value)q.set("date",$("timetableDate").value);if($("timetableGrade").value.trim())q.set("grade",$("timetableGrade").value.trim());if($("timetableSection").value.trim())q.set("section",$("timetableSection").value.trim());const d=await api((isSchoolAdmin()?"/admin/timetable":"/timetable/me")+"?"+q);
+ try{const q=new URLSearchParams();if($("timetableDate").value)q.set("date",$("timetableDate").value);if($("timetableGrade").value.trim())q.set("grade",$("timetableGrade").value.trim());if($("timetableSection").value.trim())q.set("section",$("timetableSection").value.trim());const d=await api((isSchoolAdmin()?"/admin/timetable":"/timetable/me")+"?"+(isSchoolAdmin()?q:new URLSearchParams({date:$("timetableDate").value||new Date().toISOString().slice(0,10)})));
  const day=["","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
  $("timetableList").innerHTML=d.events.length?'<table><thead><tr><th>Day / Time</th><th>Class</th><th>Subject</th><th>Teacher / Room</th><th>Actions</th></tr></thead><tbody>'+d.events.map(x=>'<tr><td>'+day[x.weekday]+'<br>'+esc(x.starts_at)+'–'+esc(x.ends_at)+'</td><td>'+esc(x.grade)+' / '+esc(x.section||"All")+'</td><td>'+esc(x.title)+' · '+esc(x.subject)+'</td><td>'+esc(x.teacher_name||"—")+' / '+esc(x.room||"—")+'</td><td>'+(isSchoolAdmin()?'<button class="ghost" data-edittimetable="'+esc(x.id)+'">Edit</button> <button class="ghost" data-deltimetable="'+esc(x.id)+'">Cancel</button>':"—")+'</td></tr>').join("")+'</tbody></table>':"<p>No timetable entries for this filter.</p>";
  $("timetableList").querySelectorAll("[data-edittimetable]").forEach(b=>b.onclick=()=>{const x=d.events.find(y=>y.id===b.dataset.edittimetable);for(const [k,v] of Object.entries(x))if(timetableForm.elements[k])timetableForm.elements[k].value=v??"";timetableForm.scrollIntoView({behavior:"smooth",block:"center"})});
@@ -334,7 +334,7 @@ $("timetablePrint").onclick=()=>window.print();
 const rosterState=[];
 $("attendanceRosterLoad").onclick=async()=>{
  const f=Object.fromEntries(new FormData($("attendanceForm")));if(!f.attendance_date||!f.grade){$("attendanceMsg").textContent="Enter date and grade first.";return}
- try{const q=new URLSearchParams({grade:f.grade,active:"1"});if(f.section)q.set("section",f.section);const d=await api("/admin/students?"+q);
+ try{const q=new URLSearchParams({grade:f.grade,section:f.section||"",active:"1",date:f.attendance_date});const d=await api("/admin/students?"+q);
  rosterState.splice(0,rosterState.length,...d.students);
  $("attendanceRoster").innerHTML=d.students.length?d.students.map(s=>'<div class="attendance-row"><label>'+esc(s.full_name)+' · '+esc(s.username)+'<select data-attstudent="'+esc(s.id)+'"><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></label></div>').join(""):"<p>No active students found in this class.</p>";
  }catch(e){$("attendanceRoster").textContent=e.message}
