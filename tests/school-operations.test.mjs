@@ -32,7 +32,7 @@ assert.match(worker, /Teachers may mark attendance only for their assigned class
 assert.match(worker, /Teacher roster scope mismatch/);
 assert.match(worker, /Timetable conflict: teacher, class\/section or room is already scheduled/);
 assert.match(worker, /Import 1–25 rows per batch/);
-assert.match(worker, /No later batches were attempted/);
+assert.match(portal, /No later batches were attempted/);
 assert.match(worker, /password_hash/);
 assert.match(worker, /DELETE FROM sessions WHERE user_id=\?/);
 assert.match(worker, /attendance_date/);
