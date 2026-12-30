@@ -58,3 +58,9 @@ assert.match(portal, /studentTimetablePanel/);
 assert.match(portal, /isSchoolAdmin\(\)\|\|isTeacher\(\)/);
 assert.match(portal, /await loadMyTimetable\(\)/);
 assert.match(portal, /esc\(r\.percentage/);
+
+assert.match(worker, /return json\(\{summary,records:rows\.results,by_student:byStudent\}\)/, "Attendance reports must return summary, records and per-student percentages");
+assert.match(worker, /\^\[\\s\]\*\[=\+\\-@\]/, "CSV exports must neutralize formula-leading cells");
+assert.match(portal, /Attendance by student/, "Attendance report must show per-student summaries");
+assert.match(portal, /printSchoolReport\("attendance"\)/, "Attendance PDF print must target only the attendance report");
+assert.match(portal, /printSchoolReport\("timetable"\)/, "Timetable PDF print must target only the timetable report");
