@@ -39,8 +39,8 @@ async function results(){
   $("resultList").innerHTML=d.results.length?d.results.map(r=>{
    const released=r.status==="graded"&&r.score!==null;
    let state=r.status==="graded_pending_release"?"Marked — awaiting school release":r.status==="submitted"?"Submitted — awaiting teacher marking":r.status;
-   let score=released?("Score: "+esc(r.score)+" / "+esc(r.max_score)+(Number(r.max_score)>0?" ("+(100*Number(r.score)/Number(r.max_score)).toFixed(2)+"%)":"")):state;
-   return "<article class=\"result-card\"><p><b>"+esc(r.title)+"</b> — "+score+" <span class=\"muted\">("+esc(r.status)+")</span></p>"+(released&&r.teacher_feedback?"<p>Teacher feedback: "+esc(r.teacher_feedback)+"</p>":"")+(released?"<button type=\"button\" data-appeal=\""+esc(r.attempt_id)+"\">Appeal this result</button>":"")+"</article>";
+   let score=released?("Score: "+esc(r.score)+" / "+esc(r.max_score)+" · "+esc(r.percentage??(Number(r.score)*100/Math.max(1,Number(r.max_score))).toFixed(2))+"% · "+(r.outcome==="passed"?"PASS":"FAIL")):state;
+   return "<article class=\"result-card\"><p><b>"+esc(r.title)+"</b> — "+score+" <span class=\"muted\">("+esc(r.status)+")</span></p>"+(released&&r.teacher_feedback?"<p>Teacher feedback: "+esc(r.teacher_feedback)+"</p>":"")+(released?"<p>Submitted: "+esc(r.submitted_at?new Date(r.submitted_at*1000).toLocaleString():"—")+"</p><button type=\"button\" data-appeal=\""+esc(r.attempt_id)+"\">Appeal this result</button>":"")+"</article>";
   }).join(""):"<p class=\"muted\">No results yet.</p>";
   $("resultList").querySelectorAll("[data-appeal]").forEach(b=>b.onclick=()=>{$("appealForm").elements.attempt_id.value=b.dataset.appeal;$("appealForm").scrollIntoView({behavior:"smooth",block:"center"})});
  }catch(e){$("resultList").textContent=e.message}
@@ -279,8 +279,10 @@ async function pendingGrading(){
 const isSchoolAdmin=()=>me?.role==="admin";
 const isTeacher=()=>me?.role==="teacher";
 const showAdminPanels=()=>{
- const adminOnly=["accountsManagementPanel","timetableAdminPanel","attendanceAdminPanel","operationsPanel"];
- for(const id of adminOnly)$(id)?.classList.toggle("hidden",!isSchoolAdmin());
+ $("accountsManagementPanel")?.classList.toggle("hidden",!isSchoolAdmin());
+ $("timetableAdminPanel")?.classList.toggle("hidden",!isSchoolAdmin());
+ $("attendanceAdminPanel")?.classList.toggle("hidden",!(isSchoolAdmin()||isTeacher()));
+ $("studentTimetablePanel")?.classList.toggle("hidden",false);
 };
 const parseCsvRows=text=>{
  const rows=[];let row=[],cell="",quoted=false;
@@ -313,6 +315,12 @@ timetableForm.onsubmit=async e=>{
  try{await api(id?"/admin/timetable/"+encodeURIComponent(id):"/admin/timetable",{method:id?"PATCH":"POST",body:JSON.stringify(b)});$("timetableMsg").textContent=id?"Timetable entry updated.":"Timetable entry created.";e.currentTarget.reset();e.currentTarget.elements.id.value="";await loadTimetable()}catch(x){$("timetableMsg").textContent=x.message}
 };
 $("timetableCancelEdit").onclick=()=>{timetableForm.reset();timetableForm.elements.id.value=""};
+async function loadMyTimetable(){
+ try{const date=$("studentTimetableDate").value||new Date().toISOString().slice(0,10),d=await api("/timetable/me?date="+encodeURIComponent(date)),day=["","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+ $("studentTimetableList").innerHTML=d.events.length?'<table><thead><tr><th>Time</th><th>Lesson</th><th>Subject</th><th>Teacher / Room</th></tr></thead><tbody>'+d.events.map(x=>'<tr><td>'+esc(x.starts_at)+'–'+esc(x.ends_at)+'</td><td>'+esc(x.title)+'</td><td>'+esc(x.subject)+'</td><td>'+esc(x.teacher_name||"—")+' / '+esc(x.room||"—")+'</td></tr>').join("")+'</tbody></table>':"<p>No lessons scheduled for "+esc(date)+".</p>";
+ }catch(e){$("studentTimetableList").textContent=e.message}
+}
+$("studentTimetableLoad").onclick=loadMyTimetable;
 async function loadTimetable(){
  try{const q=new URLSearchParams();if($("timetableDate").value)q.set("date",$("timetableDate").value);if($("timetableGrade").value.trim())q.set("grade",$("timetableGrade").value.trim());if($("timetableSection").value.trim())q.set("section",$("timetableSection").value.trim());const d=await api((isSchoolAdmin()?"/admin/timetable":"/timetable/me")+"?"+q);
  const day=["","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
@@ -345,7 +353,7 @@ async function loadAttendanceReport(){
 $("attendanceReportLoad").onclick=loadAttendanceReport;$("attendancePrint").onclick=()=>window.print();
 $("accountsManagementPanel")?.classList.add("hidden");
 const baseDashboard=dashboard;
-dashboard=async function(){await baseDashboard();showAdminPanels();if(isSchoolAdmin()){loadAccounts();loadTimetable()}else if(isTeacher()){loadTimetable()}};
+dashboard=async function(){await baseDashboard();showAdminPanels();if(isSchoolAdmin()){loadAccounts();loadTimetable()}if(isTeacher())loadTimetable();if($("studentTimetableDate")&&!$("studentTimetableDate").value)$("studentTimetableDate").value=new Date().toISOString().slice(0,10);await loadMyTimetable()};
 
 (async()=>{try{me=(await api("/auth/me")).user;await dashboard()}catch{view("loginView")}})();
 const operationsPanel=$("operationsPanel");
