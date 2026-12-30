@@ -39,6 +39,36 @@ $("userForm").onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(n
 $("examForm").onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));const body={...f,registration_required:f.registration_required==="1"?1:0,randomize_questions:f.randomize_questions==="1"?1:0,identity_check_required:f.identity_check_required==="1"?1:0,results_release_mode:f.results_release_mode||"after_grading",duration_minutes:Number(f.duration_minutes),opens_at:Math.floor(new Date(f.opens_at).getTime()/1000),closes_at:Math.floor(new Date(f.closes_at).getTime()/1000)};try{const d=await api("/admin/exams",{method:"POST",body:JSON.stringify(body)});$("examMsg").textContent="Draft created."; $("newExamId").textContent="Exam ID: "+d.id;$("questionForm").elements.exam_id.value=d.id;$("publishId").value=d.id}catch(x){$("examMsg").textContent=x.message}};
 $("questionForm").onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));const body={prompt:f.prompt,question_type:f.question_type,points:Number(f.points),correct_answer:f.correct_answer,topic:f.topic||"",cognitive_level:f.cognitive_level||"understand"};if(f.question_type==="mcq")body.options=f.options.split("|").map(x=>x.trim()).filter(Boolean);try{await api("/admin/exams/"+encodeURIComponent(f.exam_id)+"/questions",{method:"POST",body:JSON.stringify(body)});$("questionMsg").textContent="Question added." ;e.currentTarget.elements.prompt.value=""}catch(x){$("questionMsg").textContent=x.message}};
 $("publishBtn").onclick=async()=>{try{await api("/admin/exams/"+encodeURIComponent($("publishId").value.trim())+"/publish",{method:"POST",body:"{}"});$("publishMsg").textContent="Examination published."}catch(x){$("publishMsg").textContent=x.message}};
+async function loadQuestionBank(){
+ const box=$("questionBankList");box.textContent="Loading question bank…";
+ try{
+  const p=new URLSearchParams();
+  const subject=$("questionBankSubject").value.trim(),grade=$("questionBankGrade").value.trim(),status=$("questionBankStatus").value;
+  if(subject)p.set("subject",subject);if(grade)p.set("grade",grade);if(status)p.set("status",status);
+  const d=await api("/admin/question-bank?"+p.toString());
+  box.innerHTML=d.items.length?'<div class="analytics-table-wrap"><table><thead><tr><th>Question</th><th>Subject / Grade</th><th>Type</th><th>Topic</th><th>Status</th><th>Review</th><th>Exam</th></tr></thead><tbody>'+d.items.map(x=>'<tr><td>'+esc(x.prompt)+'<small class="muted">'+esc(x.author_name)+' · '+esc(x.difficulty_level||"medium")+' · '+x.points+' point(s)</small></td><td>'+esc(x.subject)+' / '+esc(x.grade)+'</td><td>'+esc(x.question_type)+'</td><td>'+esc(x.topic||"—")+'</td><td>'+esc(x.status)+'</td><td>'+(x.status==="draft"||x.status==="changes_required"?'<button type="button" class="ghost" data-bank-review="'+esc(x.id)+'" data-status="approved">Approve</button> <button type="button" class="ghost" data-bank-review="'+esc(x.id)+'" data-status="changes_required">Request changes</button>':"—")+'</td><td>'+(x.status==="approved"?'<button type="button" class="ghost" data-bank-add="'+esc(x.id)+'">Add to draft exam</button>':"—")+'</td></tr>').join("")+'</tbody></table></div><p class="muted">Showing '+d.items.length+' of '+d.total+' item(s).</p>':"<p class='muted'>No question-bank items match these filters.</p>";
+  box.querySelectorAll("[data-bank-review]").forEach(b=>b.onclick=async()=>{
+   const notes=b.dataset.status==="approved"?"Reviewed and approved for reuse.":prompt("Explain what needs to change (at least 10 characters):");
+   if(b.dataset.status!=="approved"&&(!notes||notes.trim().length<10))return;
+   try{await api("/admin/question-bank/"+encodeURIComponent(b.dataset.bankReview)+"/review",{method:"POST",body:JSON.stringify({status:b.dataset.status,notes})});await loadQuestionBank()}catch(e){alert(e.message)}
+  });
+  box.querySelectorAll("[data-bank-add]").forEach(b=>b.onclick=async()=>{
+   const examId=$("questionBankExamId").value.trim();if(!examId){alert("Enter a draft examination ID first.");return}
+   try{await api("/admin/question-bank/"+encodeURIComponent(b.dataset.bankAdd)+"/add-to-exam",{method:"POST",body:JSON.stringify({exam_id:examId})});alert("Approved question added to the draft examination.")}catch(e){alert(e.message)}
+  });
+ }catch(e){box.textContent=e.message}
+}
+$("questionBankRefresh").onclick=loadQuestionBank;
+$("questionBankSubject").onchange=loadQuestionBank;
+$("questionBankGrade").onchange=loadQuestionBank;
+$("questionBankStatus").onchange=loadQuestionBank;
+$("questionBankForm").onsubmit=async e=>{
+ e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));
+ const options=f.options.split("|").map(x=>x.trim()).filter(Boolean);
+ const payload={subject:f.subject,grade:f.grade,prompt:f.prompt,question_type:f.question_type,correct_answer:f.correct_answer,options,topic:f.topic,learning_outcome:f.learning_outcome,cognitive_level:f.cognitive_level,difficulty_level:f.difficulty_level,points:Number(f.points)};
+ if(f.question_type!=="mcq")delete payload.options;
+ try{const d=await api("/admin/question-bank",{method:"POST",body:JSON.stringify(payload)});$("questionBankMsg").textContent="Draft saved. Item ID: "+d.id;e.currentTarget.reset();await loadQuestionBank()}catch(x){$("questionBankMsg").textContent=x.message}
+};
 
 // Assessment governance screens (all API routes enforce server-side roles and scopes).
 $("blueprintForm").onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));f.pass_mark_percent=Number(f.pass_mark_percent);try{const d=await api("/admin/blueprints",{method:"POST",body:JSON.stringify(f)});$("blueprintMsg").textContent="Blueprint created. ID: "+d.id;$("blueprintSectionForm").elements.blueprint_id.value=d.id}catch(x){$("blueprintMsg").textContent=x.message}};
