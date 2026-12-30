@@ -197,8 +197,27 @@ async function start(id){
  if(now<exam.opens_at){alert("This examination opens at "+new Date(exam.opens_at*1000).toLocaleString()+".");return}
  if(now>=exam.closes_at){alert("The examination closing time has passed.");await exams();return}
  const instructions=exam.instructions||"Answer all questions. Your answers are saved automatically. You can move between questions and return to unanswered items before submitting.";
- const identity="Candidate: "+(me?.full_name||"")+(me?.username?" · ID: "+me.username:"")+"\nExamination: "+exam.title+"\nSubject: "+exam.subject+" · Grade: "+exam.grade+"\nDuration: "+exam.duration_minutes+" minutes\n\nInstructions:\n"+instructions+"\n\nPress OK only when you are ready to begin. The timer starts immediately.";
- if(!confirm(identity))return;
+ const dialog=$("examConfirmDialog"),form=$("examConfirmForm");
+ if(!dialog||!form){$("examMessage").textContent="Accessible examination confirmation is unavailable. Please refresh the page or contact school support.";return}
+ $("confirmCandidate").textContent=me?.full_name||"—";
+ $("confirmStudentId").textContent=me?.username||"—";
+ $("confirmGradeSection").textContent=[me?.grade||exam.grade,me?.section].filter(Boolean).join(" / ")||"—";
+ $("confirmExamTitle").textContent=exam.title||"—";
+ $("confirmSubject").textContent=exam.subject||"—";
+ $("confirmDuration").textContent=String(exam.duration_minutes)+" minutes";
+ $("confirmWindow").textContent=new Date(exam.opens_at*1000).toLocaleString()+" – "+new Date(exam.closes_at*1000).toLocaleString();
+ $("confirmInstructions").textContent=instructions;
+ $("confirmError").textContent="";
+ if(typeof dialog.showModal!=="function"){$("examMessage").textContent="This browser does not support the secure confirmation dialog. Update your browser before starting.";return}
+ const confirmed=await new Promise(resolve=>{
+  const finish=value=>{dialog.removeEventListener("close",closed);resolve(value)};
+  const closed=()=>finish(dialog.returnValue==="start");
+  dialog.addEventListener("close",closed,{once:true});
+  form.onsubmit=event=>{event.preventDefault();if(event.submitter?.value==="start"){dialog.close("start")}else dialog.close("cancel")};
+  dialog.showModal();
+  $("examConfirmStart").focus();
+ });
+ if(!confirmed)return;
  try{
   await api("/exams/"+encodeURIComponent(id)+"/acknowledge",{method:"POST",body:"{}"});
   current=await api("/exams/"+encodeURIComponent(id)+"/start",{method:"POST",body:"{}"});
