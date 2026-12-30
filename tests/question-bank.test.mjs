@@ -13,8 +13,8 @@ for (const field of [
   "reviewed_by", "reviewed_at", "review_notes", "status"
 ]) assert.match(schema, new RegExp("\\b" + field + "\\b"), `Question-bank schema missing ${field}`);
 
-assert.match(worker, /const bankReview=u\\.pathname\\.match/);
-assert.match(worker, /const bankAttach=u\\.pathname\\.match/);
+assert.ok(worker.includes("const bankReview=u.pathname.match"), "Question-bank review route must exist");
+assert.ok(worker.includes("const bankAttach=u.pathname.match"), "Question-bank exam-assembly route must exist");
 assert.match(worker, /Authors cannot approve their own question-bank items/);
 assert.match(worker, /Independent question-bank reviewer access required/);
 assert.match(worker, /Only approved question-bank items can be added to an examination/);
