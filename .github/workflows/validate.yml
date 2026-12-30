@@ -20,6 +20,7 @@ jobs:
         run: |
           node --check worker/index.js
           node --check public/portal.js
+          node --check scripts/load-test.mjs
           node --test tests/*.test.mjs
       - name: Check patch whitespace
         run: git diff --check
