@@ -385,6 +385,53 @@ const parseCsvRows=text=>{
  if(new Set(headers).size!==headers.length||!["username","full_name","role","password"].every(x=>headers.includes(x)))throw Error("CSV headers must include unique username,full_name,role,password columns");
  return rows.map((r,i)=>{if(r.length!==headers.length)throw Error("CSV row "+(i+2)+" has "+r.length+" fields; expected "+headers.length);return Object.fromEntries(headers.map((h,j)=>[h,r[j].trim()]))});
 };
+async function parseXlsxRows(file){
+ if(file.size>10*1024*1024)throw Error("XLSX file must be 10 MB or smaller.");
+ if(typeof DecompressionStream!=="function")throw Error("This browser cannot securely read compressed Excel workbooks. Update your browser or use CSV.");
+ const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer);
+ const u16=p=>view.getUint16(p,true),u32=p=>view.getUint32(p,true);
+ let eocd=-1;for(let p=Math.max(0,bytes.length-65557);p<=bytes.length-22;p++)if(u32(p)===0x06054b50)eocd=p;
+ if(eocd<0)throw Error("Invalid XLSX archive: ZIP directory is missing.");
+ const count=u16(eocd+10),centralSize=u32(eocd+12),centralStart=u32(eocd+16);
+ if(count>2000||centralStart+centralSize>bytes.length)throw Error("XLSX archive has invalid or excessive entries.");
+ const decoder=new TextDecoder(),entries=new Map();let pos=centralStart;
+ for(let i=0;i<count;i++){
+  if(u32(pos)!==0x02014b50)throw Error("Invalid XLSX ZIP directory.");
+  const method=u16(pos+10),compressed=u32(pos+20),uncompressed=u32(pos+24),nameLen=u16(pos+28),extraLen=u16(pos+30),commentLen=u16(pos+32),local=u32(pos+42);
+  const name=decoder.decode(bytes.slice(pos+46,pos+46+nameLen));if(uncompressed>20*1024*1024)throw Error("An XLSX component exceeds the 20 MB safety limit.");
+  entries.set(name,{method,compressed,uncompressed,local});pos+=46+nameLen+extraLen+commentLen;
+ }
+ const readEntry=async name=>{
+  const entry=entries.get(name);if(!entry)throw Error("XLSX workbook is missing "+name+".");
+  const p=entry.local;if(u32(p)!==0x04034b50)throw Error("Invalid XLSX file component.");
+  const start=p+30+u16(p+26)+u16(p+28),raw=bytes.slice(start,start+entry.compressed);let result;
+  if(entry.method===0)result=raw;else if(entry.method===8){const stream=new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"));result=new Uint8Array(await new Response(stream).arrayBuffer())}else throw Error("Unsupported XLSX compression method.");
+  if(result.length!==entry.uncompressed)throw Error("XLSX component size check failed.");
+  return decoder.decode(result);
+ };
+ const xml=name=>{const doc=new DOMParser().parseFromString(name,"application/xml");if(doc.querySelector("parsererror"))throw Error("XLSX contains invalid XML.");return doc};
+ const workbook=xml(await readEntry("xl/workbook.xml")),rels=xml(await readEntry("xl/_rels/workbook.xml.rels"));
+ const sheet=workbook.getElementsByTagNameNS("*","sheet")[0];if(!sheet)throw Error("XLSX workbook has no worksheets.");
+ const relId=sheet.getAttribute("r:id"),rel=[...rels.getElementsByTagNameNS("*","Relationship")].find(x=>x.getAttribute("Id")===relId);
+ if(!rel)throw Error("XLSX worksheet relationship is invalid.");
+ let sheetPath=rel.getAttribute("Target");sheetPath=sheetPath.startsWith("/")?sheetPath.slice(1):"xl/"+sheetPath.replace(/^\.\//,"");
+ const shared=entries.has("xl/sharedStrings.xml")?xml(await readEntry("xl/sharedStrings.xml")):null;
+ const strings=shared?[...shared.getElementsByTagNameNS("*","si")].map(si=>[...si.getElementsByTagNameNS("*","t")].map(t=>t.textContent).join("")):[];
+ const sheetXml=xml(await readEntry(sheetPath)),data=[...sheetXml.getElementsByTagNameNS("*","row")].map(row=>{
+  const cells=[];for(const cell of row.getElementsByTagNameNS("*","c")){
+   const ref=cell.getAttribute("r")||"",letters=ref.match(/^[A-Z]+/i)?.[0]||"";let col=0;for(const ch of letters.toUpperCase())col=col*26+ch.charCodeAt(0)-64;col--;
+   const type=cell.getAttribute("t"),v=cell.getElementsByTagNameNS("*","v")[0]?.textContent??"";
+   const inline=[...cell.getElementsByTagNameNS("*","t")].map(t=>t.textContent).join("");
+   const value=type==="s"?(strings[Number(v)]??""):type==="inlineStr"?inline:type==="b"?(v==="1"?"TRUE":"FALSE"):v;
+   if(col>=0)cells[col]=value;
+  }return cells.map(x=>String(x??"").trim());
+ });
+ while(data.length&&!data[data.length-1].some(x=>x))data.pop();
+ if(!data.length)throw Error("The first worksheet is empty.");
+ const headers=data.shift().map(x=>x.trim().toLowerCase());
+ if(new Set(headers).size!==headers.length||!["username","full_name","role","password"].every(x=>headers.includes(x)))throw Error("Excel first-sheet headers must include unique username,full_name,role,password columns.");
+ return data.filter(row=>row.some(x=>x)).map((row,i)=>{if(row.length>headers.length&&row.slice(headers.length).some(x=>x))throw Error("Excel row "+(i+2)+" contains unexpected extra columns.");return Object.fromEntries(headers.map((h,j)=>[h,String(row[j]??"").trim()]))});
+}
 async function loadAccounts(){
  if(!isSchoolAdmin())return;
  try{const q=new URLSearchParams();if($("accountRoleFilter").value)q.set("role",$("accountRoleFilter").value);if($("accountActiveFilter").value!=="")q.set("active",$("accountActiveFilter").value);const d=await api("/admin/users?"+q);
@@ -396,8 +443,8 @@ async function loadAccounts(){
 $("accountsLoad").onclick=loadAccounts;
 $("accountsImport").onclick=async()=>{
  if(!isSchoolAdmin())return;
- const file=$("accountsCsv").files?.[0];if(!file){$("accountsImportMsg").textContent="Choose a CSV file first.";return}
- try{const rows=parseCsvRows(await file.text());const usernames=new Set(),emails=new Set();for(let i=0;i<rows.length;i++){const r=rows[i],u=String(r.username||"").trim().toLowerCase(),e=String(r.email||"").trim().toLowerCase();if(!u||!r.full_name||!["student","teacher"].includes(r.role)||String(r.password||"").length<12||String(r.password||"").length>256)throw Error("CSV row "+(i+2)+" has missing or invalid required fields.");if(usernames.has(u)||(e&&emails.has(e)))throw Error("CSV contains a duplicate username or email at row "+(i+2)+". No accounts were imported.");usernames.add(u);if(e)emails.add(e)}if(!confirm("Import "+rows.length+" accounts? Each batch is validated before its accounts are created. This action creates accounts and cannot be automatically undone."))return;
+ const file=$("accountsCsv").files?.[0];if(!file){$("accountsImportMsg").textContent="Choose a CSV or Excel (.xlsx) file first.";return}
+ try{const rows=/\.xlsx$/i.test(file.name)?await parseXlsxRows(file):/\.csv$/i.test(file.name)?parseCsvRows(await file.text()):(()=>{throw Error("Choose a .csv or .xlsx file.")})();const usernames=new Set(),emails=new Set();for(let i=0;i<rows.length;i++){const r=rows[i],u=String(r.username||"").trim().toLowerCase(),e=String(r.email||"").trim().toLowerCase();if(!u||!r.full_name||!["student","teacher"].includes(r.role)||String(r.password||"").length<12||String(r.password||"").length>256)throw Error("CSV row "+(i+2)+" has missing or invalid required fields.");if(usernames.has(u)||(e&&emails.has(e)))throw Error("CSV contains a duplicate username or email at row "+(i+2)+". No accounts were imported.");usernames.add(u);if(e)emails.add(e)}if(!confirm("Import "+rows.length+" accounts? Each batch is validated before its accounts are created. This action creates accounts and cannot be automatically undone."))return;
  let count=0;for(let i=0;i<rows.length;i+=25){const d=await api("/admin/users/import",{method:"POST",body:JSON.stringify({records:rows.slice(i,i+25)})});count+=d.imported}
  $("accountsImportMsg").textContent="Successfully imported "+count+" accounts."; $("accountsCsv").value="";await loadAccounts();
  }catch(e){$("accountsImportMsg").textContent=e.message+" No later batches were attempted."}
