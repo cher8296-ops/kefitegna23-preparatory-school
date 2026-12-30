@@ -26,7 +26,7 @@ assert.ok(worker.includes('"question_bank_item_"+status'), "Question-bank review
 assert.ok(worker.includes("new Set(b.options.map(x=>x.trim()))"), "MCQ options must be unique");
 assert.ok(schema.includes("CHECK(status IN ('draft','approved','changes_required','retired'))"));
 assert.ok(schema.includes("CHECK(question_type IN ('mcq','true_false','short_answer'))"), "Base migration preserves legacy question types");
-assert.match(extendedSchema,/CHECK\\(question_type IN \\('mcq','true_false','short_answer','fill_blank','matching'\\)\\)/,"Latest migration enables fill-in-blank and matching in the question bank");
+assert.ok(extendedSchema.includes("CHECK(question_type IN ('mcq','true_false','short_answer','fill_blank','matching'))"), "Latest migration enables fill-in-blank and matching in the question bank");
 assert.match(worker,/response_config_json TEXT NOT NULL DEFAULT '\\{\\}'/);
 assert.match(worker,/question-bank items/);
 assert.match(worker,/q\.options_json,q\.points,q\.status/,"Question-bank listing returns options but not answer configuration");
