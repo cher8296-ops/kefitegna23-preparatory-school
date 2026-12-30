@@ -5,7 +5,7 @@ let language="en";
 languageToggle.addEventListener("click",()=>{
   language=language==="en"?"om":language==="om"?"am":"en";
   document.documentElement.lang=language;
-  document.querySelectorAll("[data-en][data-om]").forEach(el=>el.textContent=el.dataset[language]||el.dataset.en);
+  document.querySelectorAll("[data-en][data-om][data-am]").forEach(el=>{const value=el.dataset[language]||el.dataset.en;if(value!==undefined)el.textContent=value;});
   languageToggle.textContent=language==="en"?"Afaan Oromoo":language==="om"?"አማርኛ":"English";
 });
 menuToggle.addEventListener("click",()=>{
