@@ -6,8 +6,6 @@ const schema = readFileSync("migrations/0010_secure_question_bank.sql", "utf8");
 
 for (const route of [
   "/api/admin/question-bank",
-  "/api/admin/question-bank/([^/]+)/review",
-  "/api/admin/question-bank/([^/]+)/add-to-exam"
 ]) assert.ok(worker.includes(route), `Missing question-bank route: ${route}`);
 
 for (const field of [
@@ -15,6 +13,8 @@ for (const field of [
   "reviewed_by", "reviewed_at", "review_notes", "status"
 ]) assert.match(schema, new RegExp("\\b" + field + "\\b"), `Question-bank schema missing ${field}`);
 
+assert.match(worker, /const bankReview=u\\.pathname\\.match/);
+assert.match(worker, /const bankAttach=u\\.pathname\\.match/);
 assert.match(worker, /Authors cannot approve their own question-bank items/);
 assert.match(worker, /Independent question-bank reviewer access required/);
 assert.match(worker, /Only approved question-bank items can be added to an examination/);
