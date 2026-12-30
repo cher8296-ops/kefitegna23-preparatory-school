@@ -274,6 +274,79 @@ async function pendingGrading(){
  }catch(e){$("gradingList").textContent=e.message}
 }
 
+
+/* K23 school administration enhancements */
+const isSchoolAdmin=()=>me?.role==="admin";
+const isTeacher=()=>me?.role==="teacher";
+const showAdminPanels=()=>{
+ const adminOnly=["accountsManagementPanel","timetableAdminPanel","attendanceAdminPanel","operationsPanel"];
+ for(const id of adminOnly)$(id)?.classList.toggle("hidden",!isSchoolAdmin());
+};
+const parseCsvRows=text=>{
+ const rows=[];let row=[],cell="",quoted=false;
+ for(let i=0;i<text.length;i++){const ch=text[i],next=text[i+1];if(quoted){if(ch==='"'&&next==='"'){cell+='"';i++}else if(ch==='"')quoted=false;else cell+=ch}else if(ch==='"')quoted=true;else if(ch===","){row.push(cell);cell=""}else if(ch==="\n"){row.push(cell.replace(/\r$/,""));if(row.some(v=>v.trim()))rows.push(row);row=[];cell=""}else cell+=ch}
+ if(quoted)throw Error("CSV contains an unclosed quoted field");row.push(cell.replace(/\r$/,""));if(row.some(v=>v.trim()))rows.push(row);if(!rows.length)throw Error("CSV file is empty");
+ const headers=rows.shift().map(x=>x.trim().toLowerCase());
+ if(new Set(headers).size!==headers.length||!["username","full_name","role","password"].every(x=>headers.includes(x)))throw Error("CSV headers must include unique username,full_name,role,password columns");
+ return rows.map((r,i)=>{if(r.length!==headers.length)throw Error("CSV row "+(i+2)+" has "+r.length+" fields; expected "+headers.length);return Object.fromEntries(headers.map((h,j)=>[h,r[j].trim()]))});
+};
+async function loadAccounts(){
+ if(!isSchoolAdmin())return;
+ try{const q=new URLSearchParams();if($("accountRoleFilter").value)q.set("role",$("accountRoleFilter").value);if($("accountActiveFilter").value!=="")q.set("active",$("accountActiveFilter").value);const d=await api("/admin/users?"+q);
+ $("accountsList").innerHTML=d.users.length?'<table><thead><tr><th>Name / ID</th><th>Role</th><th>Grade / Section</th><th>Status</th><th>Actions</th></tr></thead><tbody>'+d.users.map(x=>'<tr><td>'+esc(x.full_name)+'<small>'+esc(x.username)+'</small></td><td>'+esc(x.role)+'</td><td>'+esc(x.grade||"—")+' / '+esc(x.section||"—")+'</td><td>'+(x.active?"Active":"Inactive")+'</td><td><button class="ghost" data-editaccount="'+esc(x.id)+'">Edit</button> <button class="ghost" data-toggleaccount="'+esc(x.id)+'" data-active="'+(x.active?1:0)+'">'+(x.active?"Deactivate":"Activate")+'</button></td></tr>').join("")+'</tbody></table>':"<p>No accounts found.</p>";
+ $("accountsList").querySelectorAll("[data-editaccount]").forEach(b=>b.onclick=async()=>{const x=d.users.find(y=>y.id===b.dataset.editaccount);const full_name=prompt("Full name",x.full_name);if(full_name===null)return;const username=prompt("Username / student ID",x.username);if(username===null)return;const email=prompt("Email (optional)",x.email||"");if(email===null)return;const grade=prompt("Grade (students)",x.grade||"");if(grade===null)return;const section=prompt("Section",x.section||"");if(section===null)return;const password=prompt("New password (leave blank to keep current; minimum 12 characters)","");if(password===null)return;try{await api("/admin/users/"+encodeURIComponent(x.id),{method:"PATCH",body:JSON.stringify({full_name,username,email,grade,section,...(password?{password}:{})})});$("accountsImportMsg").textContent="Account updated.";await loadAccounts()}catch(e){alert(e.message)}});
+ $("accountsList").querySelectorAll("[data-toggleaccount]").forEach(b=>b.onclick=async()=>{const activate=b.dataset.active==="1"?"deactivate":"activate";if(!confirm((activate==="deactivate"?"Deactivate and revoke sessions for ":"Activate ")+b.closest("tr").querySelector("td").textContent+"?"))return;try{await api("/admin/users/"+encodeURIComponent(b.dataset.toggleaccount)+"/"+activate,{method:"POST",body:"{}"});await loadAccounts()}catch(e){alert(e.message)}});
+ }catch(e){$("accountsList").textContent=e.message}
+}
+$("accountsLoad").onclick=loadAccounts;
+$("accountsImport").onclick=async()=>{
+ if(!isSchoolAdmin())return;
+ const file=$("accountsCsv").files?.[0];if(!file){$("accountsImportMsg").textContent="Choose a CSV file first.";return}
+ try{const rows=parseCsvRows(await file.text());if(!confirm("Import "+rows.length+" accounts? Each batch is validated before its accounts are created. This action creates accounts and cannot be automatically undone."))return;
+ let count=0;for(let i=0;i<rows.length;i+=25){const d=await api("/admin/users/import",{method:"POST",body:JSON.stringify({records:rows.slice(i,i+25)})});count+=d.imported}
+ $("accountsImportMsg").textContent="Successfully imported "+count+" accounts."; $("accountsCsv").value="";await loadAccounts();
+ }catch(e){$("accountsImportMsg").textContent=e.message+" No later batches were attempted."}
+};
+const timetableForm=$("timetableForm");
+timetableForm.onsubmit=async e=>{
+ e.preventDefault();if(!isSchoolAdmin())return;const b=Object.fromEntries(new FormData(e.currentTarget)),id=b.id;delete b.id;b.weekday=Number(b.weekday);
+ try{await api(id?"/admin/timetable/"+encodeURIComponent(id):"/admin/timetable",{method:id?"PATCH":"POST",body:JSON.stringify(b)});$("timetableMsg").textContent=id?"Timetable entry updated.":"Timetable entry created.";e.currentTarget.reset();e.currentTarget.elements.id.value="";await loadTimetable()}catch(x){$("timetableMsg").textContent=x.message}
+};
+$("timetableCancelEdit").onclick=()=>{timetableForm.reset();timetableForm.elements.id.value=""};
+async function loadTimetable(){
+ try{const q=new URLSearchParams();if($("timetableDate").value)q.set("date",$("timetableDate").value);if($("timetableGrade").value.trim())q.set("grade",$("timetableGrade").value.trim());if($("timetableSection").value.trim())q.set("section",$("timetableSection").value.trim());const d=await api((isSchoolAdmin()?"/admin/timetable":"/timetable/me")+"?"+q);
+ const day=["","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+ $("timetableList").innerHTML=d.events.length?'<table><thead><tr><th>Day / Time</th><th>Class</th><th>Subject</th><th>Teacher / Room</th><th>Actions</th></tr></thead><tbody>'+d.events.map(x=>'<tr><td>'+day[x.weekday]+'<br>'+esc(x.starts_at)+'–'+esc(x.ends_at)+'</td><td>'+esc(x.grade)+' / '+esc(x.section||"All")+'</td><td>'+esc(x.title)+' · '+esc(x.subject)+'</td><td>'+esc(x.teacher_name||"—")+' / '+esc(x.room||"—")+'</td><td>'+(isSchoolAdmin()?'<button class="ghost" data-edittimetable="'+esc(x.id)+'">Edit</button> <button class="ghost" data-deltimetable="'+esc(x.id)+'">Cancel</button>':"—")+'</td></tr>').join("")+'</tbody></table>':"<p>No timetable entries for this filter.</p>";
+ $("timetableList").querySelectorAll("[data-edittimetable]").forEach(b=>b.onclick=()=>{const x=d.events.find(y=>y.id===b.dataset.edittimetable);for(const [k,v] of Object.entries(x))if(timetableForm.elements[k])timetableForm.elements[k].value=v??"";timetableForm.scrollIntoView({behavior:"smooth",block:"center"})});
+ $("timetableList").querySelectorAll("[data-deltimetable]").forEach(b=>b.onclick=async()=>{if(!confirm("Cancel this timetable entry?"))return;try{await api("/admin/timetable/"+encodeURIComponent(b.dataset.deltimetable),{method:"DELETE"});await loadTimetable()}catch(e){alert(e.message)}});
+ }catch(e){$("timetableList").textContent=e.message}
+}
+$("timetableLoad").onclick=loadTimetable;
+$("timetablePrint").onclick=()=>window.print();
+const rosterState=[];
+$("attendanceRosterLoad").onclick=async()=>{
+ const f=Object.fromEntries(new FormData($("attendanceForm")));if(!f.attendance_date||!f.grade){$("attendanceMsg").textContent="Enter date and grade first.";return}
+ try{const q=new URLSearchParams({grade:f.grade,active:"1"});if(f.section)q.set("section",f.section);const d=await api("/admin/students?"+q);
+ rosterState.splice(0,rosterState.length,...d.students);
+ $("attendanceRoster").innerHTML=d.students.length?d.students.map(s=>'<div class="attendance-row"><label>'+esc(s.full_name)+' · '+esc(s.username)+'<select data-attstudent="'+esc(s.id)+'"><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></label></div>').join(""):"<p>No active students found in this class.</p>";
+ }catch(e){$("attendanceRoster").textContent=e.message}
+};
+$("attendanceForm").onsubmit=async e=>{
+ e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget)),records=[...$("attendanceRoster").querySelectorAll("[data-attstudent]")].map(s=>({student_id:s.dataset.attstudent,status:s.value}));
+ if(!records.length){$("attendanceMsg").textContent="Load the class roster before saving attendance.";return}
+ try{const d=await api("/admin/attendance",{method:"POST",body:JSON.stringify({attendance_date:f.attendance_date,grade:f.grade,section:f.section||"",records})});$("attendanceMsg").textContent="Saved attendance for "+d.saved+" students.";await loadAttendanceReport()}catch(x){$("attendanceMsg").textContent=x.message}
+};
+async function loadAttendanceReport(){
+ try{const q=new URLSearchParams();if($("attendanceReportDate").value)q.set("date",$("attendanceReportDate").value);else if($("attendanceReportMonth").value)q.set("month",$("attendanceReportMonth").value);if($("attendanceReportGrade").value.trim())q.set("grade",$("attendanceReportGrade").value.trim());if($("attendanceReportSection").value.trim())q.set("section",$("attendanceReportSection").value.trim());
+ const d=await api("/admin/attendance?"+q);$("attendanceReport").innerHTML='<p><b>Records: '+d.summary.total+'</b> · Present: '+d.summary.present+' · Absent: '+d.summary.absent+' · Late: '+d.summary.late+' · Excused: '+d.summary.excused+'</p><table><thead><tr><th>Date</th><th>Student</th><th>Class</th><th>Status</th><th>Recorded by</th></tr></thead><tbody>'+d.records.map(x=>'<tr><td>'+esc(x.attendance_date)+'</td><td>'+esc(x.full_name)+' · '+esc(x.username)+'</td><td>'+esc(x.grade)+' / '+esc(x.section)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.recorded_by_name)+'</td></tr>').join("")+'</tbody></table>';
+ const params=q.toString();$("attendanceCsv").href="/api/admin/attendance.csv"+(params?"?"+params:"");
+ }catch(e){$("attendanceReport").textContent=e.message}
+}
+$("attendanceReportLoad").onclick=loadAttendanceReport;$("attendancePrint").onclick=()=>window.print();
+$("accountsManagementPanel")?.classList.add("hidden");
+const baseDashboard=dashboard;
+dashboard=async function(){await baseDashboard();showAdminPanels();if(isSchoolAdmin()){loadAccounts();loadTimetable()}else if(isTeacher()){loadTimetable()}};
+
 (async()=>{try{me=(await api("/auth/me")).user;await dashboard()}catch{view("loginView")}})();
 const operationsPanel=$("operationsPanel");
 if(operationsPanel){
