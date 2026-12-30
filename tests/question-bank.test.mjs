@@ -21,7 +21,7 @@ assert.match(worker, /Only approved question-bank items can be added to an exami
 assert.match(worker, /Question-bank subject and grade must match the examination/);
 assert.match(worker, /question_bank_item_added_to_exam/);
 assert.match(worker, /question_bank_item_created/);
-assert.match(worker, /question_bank_item_\+status/);
+assert.ok(worker.includes('"question_bank_item_"+status'), "Question-bank review must be audited");
 assert.match(worker, /new Set\(b\.options\.map\(x => x\.trim\(\)\)\)/);
 assert.ok(schema.includes("CHECK(status IN ('draft','approved','changes_required','retired'))"));
 assert.ok(schema.includes("CHECK(question_type IN ('mcq','true_false','short_answer'))"));
