@@ -304,7 +304,7 @@ if(u.pathname==="/api/admin/question-bank"&&["GET","POST"].includes(req.method))
  if(type!=="short_answer"&&!answer)return json({error:"An objective correct answer is required"},400);
  if(answer.length>1000)return json({error:"Correct answer is too long"},400);
  const id=uid(),now=Math.floor(Date.now()/1000),level=levels.includes(b.cognitive_level)?b.cognitive_level:"understand",difficulty=difficulties.includes(b.difficulty_level)?b.difficulty_level:"medium";
- await env.DB.prepare("INSERT INTO question_bank_items(id,created_by,subject,grade,topic,learning_outcome,cognitive_level,difficulty_level,question_type,prompt,options_json,correct_answer,points,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)").bind(id,user.id,subject,grade,String(b.topic||"").trim().slice(0,160),String(b.learning_outcome||"").trim().slice(0,500),level,difficulty,type,prompt,options,answer||null,points,now,now).run();
+ await env.DB.prepare("INSERT INTO question_bank_items(id,created_by,subject,grade,topic,learning_outcome,cognitive_level,difficulty_level,question_type,prompt,options_json,correct_answer,response_config_json,points,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, ?,'draft',?,?)").bind(id,user.id,subject,grade,String(b.topic||"").trim().slice(0,160),String(b.learning_outcome||"").trim().slice(0,500),level,difficulty,type,prompt,options,answer||null,JSON.stringify(b.response_config||{}),points,now,now).run();
  await audit(env,user,"question_bank_item_created",id);return json({created:true,id,status:"draft"},201);
 }
 const bankReview=u.pathname.match(/^\/api\/admin\/question-bank\/([^/]+)\/review$/);
