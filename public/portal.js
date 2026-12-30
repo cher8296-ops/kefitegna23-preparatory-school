@@ -331,7 +331,7 @@ async function loadTimetable(){
  }catch(e){$("timetableList").textContent=e.message}
 }
 $("timetableLoad").onclick=loadTimetable;
-$("timetablePrint").onclick=()=>window.print();
+$("timetablePrint").onclick=()=>printSchoolReport("timetable");
 const rosterState=[];
 $("attendanceRosterLoad").onclick=async()=>{
  const f=Object.fromEntries(new FormData($("attendanceForm")));if(!f.attendance_date||!f.grade){$("attendanceMsg").textContent="Enter date and grade first.";return}
@@ -349,11 +349,13 @@ $("attendanceForm").onsubmit=async e=>{
 };
 async function loadAttendanceReport(){
  try{const q=new URLSearchParams();if($("attendanceReportDate").value)q.set("date",$("attendanceReportDate").value);else if($("attendanceReportMonth").value)q.set("month",$("attendanceReportMonth").value);if($("attendanceReportGrade").value.trim())q.set("grade",$("attendanceReportGrade").value.trim());if($("attendanceReportSection").value.trim())q.set("section",$("attendanceReportSection").value.trim());
- const d=await api("/admin/attendance?"+q);$("attendanceReport").innerHTML='<p><b>Records: '+d.summary.total+'</b> · Present: '+d.summary.present+' · Absent: '+d.summary.absent+' · Late: '+d.summary.late+' · Excused: '+d.summary.excused+'</p><table><thead><tr><th>Date</th><th>Student</th><th>Class</th><th>Status</th><th>Recorded by</th></tr></thead><tbody>'+d.records.map(x=>'<tr><td>'+esc(x.attendance_date)+'</td><td>'+esc(x.full_name)+' · '+esc(x.username)+'</td><td>'+esc(x.grade)+' / '+esc(x.section)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.recorded_by_name)+'</td></tr>').join("")+'</tbody></table>';
+ const d=await api("/admin/attendance?"+q);$("attendanceReport").innerHTML='<p><b>Records: '+d.summary.total+'</b> · Present: '+d.summary.present+' · Absent: '+d.summary.absent+' · Late: '+d.summary.late+' · Excused: '+d.summary.excused+'</p><h4>Attendance by student</h4><table><thead><tr><th>Student</th><th>Class</th><th>Days recorded</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th><th>Attendance %</th></tr></thead><tbody>'+(d.by_student||[]).map(x=>'<tr><td>'+esc(x.full_name)+' · '+esc(x.username)+'</td><td>'+esc(x.grade)+' / '+esc(x.section)+'</td><td>'+x.total+'</td><td>'+x.present+'</td><td>'+x.absent+'</td><td>'+x.late+'</td><td>'+x.excused+'</td><td>'+x.attendance_percent+'%</td></tr>').join("")+'</tbody></table><h4>Attendance register details</h4><table><thead><tr><th>Date</th><th>Student</th><th>Class</th><th>Status</th><th>Recorded by</th></tr></thead><tbody>'+d.records.map(x=>'<tr><td>'+esc(x.attendance_date)+'</td><td>'+esc(x.full_name)+' · '+esc(x.username)+'</td><td>'+esc(x.grade)+' / '+esc(x.section)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.recorded_by_name)+'</td></tr>').join("")+'</tbody></table>';
  const params=q.toString();$("attendanceCsv").href="/api/admin/attendance.csv"+(params?"?"+params:"");
  }catch(e){$("attendanceReport").textContent=e.message}
 }
-$("attendanceReportLoad").onclick=loadAttendanceReport;$("attendancePrint").onclick=()=>window.print();
+function printSchoolReport(kind){document.body.classList.remove("print-attendance","print-timetable");document.body.classList.add(kind==="attendance"?"print-attendance":"print-timetable");window.print()}
+window.addEventListener("afterprint",()=>document.body.classList.remove("print-attendance","print-timetable"));
+$("attendanceReportLoad").onclick=loadAttendanceReport;$("attendancePrint").onclick=()=>printSchoolReport("attendance");
 $("accountsManagementPanel")?.classList.add("hidden");
 const baseDashboard=dashboard;
 dashboard=async function(){await baseDashboard();showAdminPanels();if(isSchoolAdmin()){loadAccounts();loadTimetable()}if(isTeacher())loadTimetable();if($("studentTimetableDate")&&!$("studentTimetableDate").value)$("studentTimetableDate").value=new Date().toISOString().slice(0,10);await loadMyTimetable()};
