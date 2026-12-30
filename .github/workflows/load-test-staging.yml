@@ -1,0 +1,35 @@
+name: K23 TSM staging load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      virtual_students:
+        description: "Unique pre-seeded staging student accounts (100–500)"
+        required: true
+        default: "100"
+        type: choice
+        options: ["100","250","500"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k23-staging-load-test
+  cancel-in-progress: false
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run concurrent student journeys against staging only
+        env:
+          K23_LOAD_URL: ${{ secrets.K23_STAGING_URL }}
+          K23_LOAD_PREFIX: ${{ vars.K23_STAGING_STUDENT_PREFIX }}
+          K23_LOAD_PASSWORD: ${{ secrets.K23_STAGING_STUDENT_PASSWORD }}
+          K23_LOAD_USERS: ${{ inputs.virtual_students }}
+        run: node scripts/load-test.mjs
