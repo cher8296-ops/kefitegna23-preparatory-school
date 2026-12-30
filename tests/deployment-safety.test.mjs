@@ -18,7 +18,7 @@ assert.match(staging, /Production resources were not targeted/, "Staging failure
 assert.match(production, /workflow_dispatch:/, "Production deployment must require a manual dispatch");
 assert.doesNotMatch(production, /push:\s*\n\s*branches:/, "Production must not deploy automatically on push");
 assert.match(production, /database_id = "62ebea71-3ef5-4739-a02e-03636e9a05da"/, "Production workflow must validate the configured production D1 database ID");
-assert.match(production, /d1 migrations apply kefitegna23-tms --remote --config=wrangler\.toml/, "Production workflow must migrate only the named production database");
+assert.match(production, /d1 migrations apply kefitegna23-tms --remote --config wrangler\.toml/, "Production workflow must migrate only the named production database");
 
 assert.match(load, /K23_STAGING_URL/, "Load tests must use the dedicated staging URL secret");
 assert.match(load, /K23_STAGING_STUDENT_PASSWORD/, "Load tests must use a staging-only student password");
