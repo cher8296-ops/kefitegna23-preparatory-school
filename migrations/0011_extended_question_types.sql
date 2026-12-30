@@ -1,6 +1,7 @@
 -- Add AAU-described objective formats while preserving existing question history and item analysis.
 PRAGMA defer_foreign_keys = ON;
 
+CREATE TABLE _k23_questions_backup AS SELECT * FROM questions;
 CREATE TABLE _k23_question_versions_backup AS SELECT * FROM question_versions;
 CREATE TABLE _k23_exam_item_analysis_backup AS SELECT * FROM exam_item_analysis;
 
