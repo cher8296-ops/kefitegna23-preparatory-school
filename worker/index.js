@@ -595,7 +595,7 @@ if(grade&&req.method==="POST"){if(!["admin","teacher"].includes(user.role)&&!awa
 const validIsoDate=value=>typeof value==="string"&&value.length===10&&value[4]==="-"&&value[7]==="-"&&!Number.isNaN(Date.parse(value+"T00:00:00Z"))&&new Date(value+"T00:00:00Z").toISOString().slice(0,10)===value;
 const schoolManager=async()=>user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
 const staffCanManageSchool=async()=>await schoolManager()||user.role==="teacher";
-const timetablePath=u.pathname.match(/^\\/api\\/admin\\/timetable\\/([^/]+)$/);
+const timetablePath=u.pathname.match(/^\/api\/admin\/timetable\/([^/]+)$/);
 if(u.pathname==="/api/timetable/me"&&req.method==="GET"){
  const date=u.searchParams.get("date")||new Date().toISOString().slice(0,10);
  if(!validIsoDate(date))return json({error:"A valid date (YYYY-MM-DD) is required"},400);
@@ -680,7 +680,7 @@ if(u.pathname==="/api/admin/users"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT id,username,full_name,email,role,grade,section,active,created_at FROM users"+where+" ORDER BY role,full_name LIMIT 500").bind(...values).all();
  return json({users:rows.results});
 }
-const userEdit=u.pathname.match(/^\\/api\\/admin\\/users\\/([^/]+)$/);
+const userEdit=u.pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
 if(userEdit&&req.method==="PATCH"){
  if(!await schoolManager())return json({error:"School account administrator access required"},403);
  const old=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userEdit[1]).first();if(!old)return json({error:"User not found"},404);
