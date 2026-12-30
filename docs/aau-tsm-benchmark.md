@@ -53,6 +53,46 @@ K23 TSM must not be represented as AAU-equivalent or production-ready until all 
 6. Configure rate limiting, secrets, account recovery, backup/restore, monitoring and retention/privacy controls.
 7. Conduct a supervised pilot using dummy student records and non-high-stakes examinations; obtain independent security and assessment review before live use.
 
+
+## Expanded public-surface inspection — 30 December 2026
+
+A further read-only inspection was performed against publicly reachable AAU pages. It did not enter authenticated accounts, submit forms, call hidden/private endpoints, or retrieve any personal records.
+
+### AAU Student Portal public workflows observed
+- Guest landing page links to announcements, new admission, admission status, new-student information, online test-taker registration, exam admission ticket, exam schedule, testing status/results, academic calendar and alumni services.
+- Test-taker registration page publicly describes a form for new test takers, previous application lookup, exam type/location, identity/contact fields and disability accommodation choices.
+- Ticket retrieval page offers lookup by application number, mobile number or email; schedule and result pages provide application-number lookup entry points.
+- Academic calendar page exposes academic year, admission type, date and activity title.
+- Alumni services publicly list official transcript, original degree/name correction/replacement, student copy, temporary certificate, to-whom-it-may-concern, document authentication/replacement and request tracking. The page describes a payment step for some services.
+- These pages reveal the public workflow only; no actual candidate lookup, payment or account workflow was submitted.
+
+### AAU institutional website public sections observed
+- Home: institutional mission, research positioning, impact indicators, campus and student-life links, news, partners and featured facilities.
+- Research: research office overview, seed grants/awards, collaboration, publication management, journal quality assessment, training and monitoring/evaluation.
+- Library: digital library, e-resources, catalogue, journals, electronic theses/dissertations and branch libraries.
+- Services: health, museums, book center, startups, community radio, ICT, sports/recreation, arts and e-learning coordination.
+- Campus life: hostel, student finance, canteen, career development, arts/culture, recreation and female-student information.
+- Announcements: filters for all announcements, staff, students and vacancies, with pagination.
+- Events: upcoming/ongoing and past events, with calendar navigation.
+- Alumni: public alumni stories and institutional alumni identity.
+- Contact: campus-level office contacts.
+- The publications page returned no extractable body in this inspection; the studentsCorner URL returned 404. Neither has been treated as verified functional evidence.
+
+### K23 parity assessment after this inspection
+| Public AAU workflow | K23 implementation/evidence | Gap to close |
+|---|---|---|
+| Guest announcements and segmented notice listings | K23 public news placeholder; no publishable notice feed/filter yet | Add admin-managed announcements with audience, category, publish/expiry dates, attachment safety and public filtering |
+| Online test-taker application and application status | Not implemented as a public guest admission workflow; existing K23 accounts/exam registration are authenticated internal-school functions | Add school-approved applicant intake, consent/privacy notice, application reference and staff review/status process |
+| Admission ticket and public exam schedule/status lookup | K23 authenticated student exam list and timetable; no anonymous ticket lookup | Add privacy-safe reference-based retrieval with rate limiting and no user enumeration |
+| Academic calendar | K23 public calendar section is a placeholder pending school-approved dates; internal timetable is separate | Add approved school calendar events with academic year, event type, publication/expiry and calendar/list views |
+| Alumni document requests and tracking | Not implemented | Add alumni identity verification, request categories, staff queue, tracking reference, fee policy only if school formally approves it |
+| Research, library and publications | K23 has public section/card placeholders; no digital repository/catalogue or publication management | Add librarian-managed resources, metadata, access policy, safe document storage and searchable catalogue |
+| Student services, campus life and events | K23 has student service cards and static contact/location; no full event or service directory | Add approved event calendar and school-specific services directory; do not invent services, dates or contacts |
+| Institutional announcements, leadership, history and statistics | K23 public page has core school information but no CMS-managed leadership/history/statistics archive | Add verified school profile pages and controlled CMS publication workflow |
+
+### Implementation rule
+AAU is a reference for user journeys and service categories, not a source of K23 content. K23 must publish only school-approved dates, contacts, fees, policies, people, events and resources. Any guest-facing candidate lookup must avoid exposing whether arbitrary IDs, phone numbers or email addresses exist.
+
 ## Important limitations
 
 - Repository CI passing proves only the checks in the workflow; it is not a penetration test, load test, accessibility audit or live Cloudflare deployment.
