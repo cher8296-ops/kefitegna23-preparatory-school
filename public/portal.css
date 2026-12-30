@@ -81,3 +81,34 @@
  th,td{border:1px solid #999!important;padding:5px!important}
  input,select,textarea{border:0!important}
 }
+
+
+/* Focused report printing: keep only the requested report visible on paper/PDF. */
+@media print{
+ body.print-attendance #timetableAdminPanel,
+ body.print-attendance #accountsManagementPanel,
+ body.print-attendance #analyticsPanel,
+ body.print-attendance #studentTimetablePanel,
+ body.print-attendance #operationsPanelView,
+ body.print-timetable #attendanceAdminPanel,
+ body.print-timetable #accountsManagementPanel,
+ body.print-timetable #analyticsPanel,
+ body.print-timetable #studentTimetablePanel,
+ body.print-timetable #operationsPanelView{display:none!important}
+ body.print-attendance #attendanceAdminPanel,
+ body.print-timetable #timetableAdminPanel{display:block!important}
+ body.print-attendance #attendanceAdminPanel form,
+ body.print-attendance #attendanceAdminPanel .admin-grid,
+ body.print-attendance #attendanceReportLoad,
+ body.print-attendance #attendanceCsv,
+ body.print-attendance #attendancePrint,
+ body.print-timetable #timetableForm,
+ body.print-timetable #timetableLoad,
+ body.print-timetable #timetablePrint{display:none!important}
+ body.print-attendance #attendanceReport,
+ body.print-timetable #timetableList{overflow:visible!important}
+ body.print-attendance #attendanceReport table,
+ body.print-timetable #timetableList table{display:table!important;page-break-inside:auto}
+ body.print-attendance #attendanceReport tr,
+ body.print-timetable #timetableList tr{break-inside:avoid}
+}
