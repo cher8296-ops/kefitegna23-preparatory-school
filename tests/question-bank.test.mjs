@@ -27,7 +27,7 @@ assert.ok(worker.includes("new Set(b.options.map(x=>x.trim()))"), "MCQ options m
 assert.ok(schema.includes("CHECK(status IN ('draft','approved','changes_required','retired'))"));
 assert.ok(schema.includes("CHECK(question_type IN ('mcq','true_false','short_answer'))"), "Base migration preserves legacy question types");
 assert.ok(extendedSchema.includes("CHECK(question_type IN ('mcq','true_false','short_answer','fill_blank','matching'))"), "Latest migration enables fill-in-blank and matching in the question bank");
-assert.match(worker,/response_config_json TEXT NOT NULL DEFAULT '\\{\\}'/);
+assert.ok(extendedSchema.includes("response_config_json TEXT NOT NULL DEFAULT '{}'"), "Extended migration stores typed response configuration");
 assert.match(worker,/question-bank items/);
 assert.match(worker,/q\.options_json,q\.points,q\.status/,"Question-bank listing returns options but not answer configuration");
 assert.match(worker,/Authorized gradebook access required/);
