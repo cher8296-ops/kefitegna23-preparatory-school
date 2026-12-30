@@ -228,6 +228,20 @@ if(feedbackAttempt&&req.method==="POST"){
  const id=uid();try{await env.DB.prepare("INSERT INTO exam_feedback(id,exam_id,attempt_id,student_id,rating,technical_issue,comments,submitted_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,a.exam_id,a.id,user.id,rating,b.technical_issue?1:0,String(b.comments||"").slice(0,1500),Math.floor(Date.now()/1000)).run()}catch{return json({error:"Feedback has already been submitted for this attempt"},409)}
  await audit(env,user,"exam_feedback_submitted",a.exam_id);return json({submitted:true},201);
 }
+const acknowledgeExam=u.pathname.match(/^\/api\/exams\/([^/]+)\/acknowledge$/);
+if(acknowledgeExam&&req.method==="POST"){
+ if(user.role!=="student")return json({error:"Student account required"},403);
+ const exam=await env.DB.prepare("SELECT id FROM exams WHERE id=? AND status='published' AND grade=?").bind(acknowledgeExam[1],user.grade||"").first();
+ if(!exam)return json({error:"Examination is not available"},404);
+ const window=await env.DB.prepare("SELECT opens_at,closes_at FROM exams WHERE id=?").bind(exam.id).first();
+ const now=Math.floor(Date.now()/1000);
+ if(now<window.opens_at||now>=window.closes_at)return json({error:"The examination is outside its scheduled availability window"},409);
+ const version=await env.DB.prepare("SELECT version_number,checksum FROM exam_versions WHERE exam_id=? ORDER BY version_number DESC LIMIT 1").bind(exam.id).first();
+ if(!version)return json({error:"Published examination version is unavailable"},409);
+ await env.DB.prepare("INSERT INTO exam_acknowledgements(id,exam_id,student_id,exam_version,content_checksum,acknowledged_at) VALUES(?,?,?,?,?,?) ON CONFLICT(exam_id,student_id) DO UPDATE SET exam_version=excluded.exam_version,content_checksum=excluded.content_checksum,acknowledged_at=excluded.acknowledged_at").bind(uid(),exam.id,user.id,version.version_number,version.checksum,now).run();
+ await audit(env,user,"exam_instructions_acknowledged",exam.id);
+ return json({acknowledged:true,acknowledged_at:now,exam_version:version.version_number},201);
+}
 const start=u.pathname.match(/^\/api\/exams\/([^/]+)\/start$/);
  if(start&&req.method==="POST"){
   if(user.role!=="student")return json({error:"Student account required"},403);
@@ -237,6 +251,9 @@ const start=u.pathname.match(/^\/api\/exams\/([^/]+)\/start$/);
   if(now<e.opens_at)return json({error:"Examination has not opened yet"},403);
   if(now>=e.closes_at)return json({error:"Examination closing time has passed"},409);
   if(e.identity_check_required){const verified=await env.DB.prepare("SELECT id FROM exam_attendance WHERE exam_id=? AND student_id=? AND status='identity_checked'").bind(e.id,user.id).first();if(!verified)return json({error:"Your identity must be checked by an assigned proctor before starting this examination"},403)}
+  const publishedVersion=await env.DB.prepare("SELECT version_number,checksum FROM exam_versions WHERE exam_id=? ORDER BY version_number DESC LIMIT 1").bind(e.id).first();
+  const acknowledgement=await env.DB.prepare("SELECT exam_version,content_checksum FROM exam_acknowledgements WHERE exam_id=? AND student_id=?").bind(e.id,user.id).first();
+  if(!publishedVersion||!acknowledgement||acknowledgement.exam_version!==publishedVersion.version_number||acknowledgement.content_checksum!==publishedVersion.checksum)return json({error:"Review and acknowledge the current examination instructions before starting"},403);
   let attemptSession=null,sessionEnd=null;const availableSessions=await env.DB.prepare("SELECT COUNT(*) n FROM exam_sessions WHERE exam_id=? AND status IN ('scheduled','open')").bind(e.id).first();if(e.registration_required||availableSessions.n>0){const registration=await env.DB.prepare("SELECT r.session_id,r.status,s.starts_at,s.ends_at,s.status session_status FROM exam_registrations r LEFT JOIN exam_sessions s ON s.id=r.session_id WHERE r.exam_id=? AND r.student_id=? AND r.status IN ('registered','confirmed')").bind(e.id,user.id).first();if(!registration)return json({error:"Registration is required before starting this examination"},403);if(registration.session_id&&(registration.session_status==="cancelled"||registration.session_status==="completed"||now<registration.starts_at||now>=registration.ends_at))return json({error:"Your registered examination session is not currently open"},409);attemptSession=registration.session_id;sessionEnd=registration.ends_at||null;}
   const existing=await env.DB.prepare("SELECT * FROM attempts WHERE exam_id=? AND student_id=?").bind(e.id,user.id).first();
   if(existing){
