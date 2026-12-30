@@ -78,6 +78,7 @@ async function start(id){
  const identity="Candidate: "+(me?.full_name||"")+(me?.username?" · ID: "+me.username:"")+"\nExamination: "+exam.title+"\nSubject: "+exam.subject+" · Grade: "+exam.grade+"\nDuration: "+exam.duration_minutes+" minutes\n\nInstructions:\n"+instructions+"\n\nPress OK only when you are ready to begin. The timer starts immediately.";
  if(!confirm(identity))return;
  try{
+  await api("/exams/"+encodeURIComponent(id)+"/acknowledge",{method:"POST",body:"{}"});
   current=await api("/exams/"+encodeURIComponent(id)+"/start",{method:"POST",body:"{}"});
   currentQuestionIndex=0;submitting=false;saveInFlight=false;saveQueued=false;
   $("examTitle").textContent=current.exam.title;
