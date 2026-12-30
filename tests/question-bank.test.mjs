@@ -32,4 +32,5 @@ assert.match(worker,/question-bank items/);
 assert.match(worker,/q\.options_json,q\.points,q\.status/,"Question-bank listing returns options but not answer configuration");
 assert.match(worker,/Authorized gradebook access required/);
 assert.ok(worker.includes("SELECT id,username,full_name,email,grade,section,active,created_at FROM users"), "Student directory returns the intended student record fields");
+assert.match(worker,/teacher_feedback:r\.released_score===null\?null:r\.teacher_feedback/,"Transcript feedback must not leak before results are released");
 assert.match(worker,/attachment/);
