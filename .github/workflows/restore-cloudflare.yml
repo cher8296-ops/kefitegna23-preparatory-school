@@ -1,0 +1,48 @@
+name: Restore K23 TSM D1 point in time
+
+on:
+  workflow_dispatch:
+    inputs:
+      timestamp:
+        description: "UTC timestamp or RFC3339 timestamp within the D1 Time Travel retention window"
+        required: true
+        type: string
+      confirmation:
+        description: "Type RESTORE to confirm this destructive in-place database restore"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k23-d1-restore
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require explicit destructive-action confirmation
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          RESTORE_TIME: ${{ inputs.timestamp }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = "RESTORE" || { echo "::error::Type RESTORE exactly to continue."; exit 1; }
+          test -n "$RESTORE_TIME" || { echo "::error::A restore timestamp is required."; exit 1; }
+      - name: Restore D1 to the selected point in time
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          RESTORE_TIME: ${{ inputs.timestamp }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID."; exit 1; }
+          response="$(curl --fail-with-body --silent --show-error -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/62ebea71-3ef5-4739-a02e-03636e9a05da/time_travel/restore?timestamp=$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote(os.environ["RESTORE_TIME"], safe=""))')" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json")"
+          echo "$response" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d.get("result",{}), indent=2)); sys.exit(0 if d.get("success") else 1)'
