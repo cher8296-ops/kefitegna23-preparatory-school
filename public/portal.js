@@ -334,14 +334,16 @@ $("timetablePrint").onclick=()=>window.print();
 const rosterState=[];
 $("attendanceRosterLoad").onclick=async()=>{
  const f=Object.fromEntries(new FormData($("attendanceForm")));if(!f.attendance_date||!f.grade){$("attendanceMsg").textContent="Enter date and grade first.";return}
- try{const q=new URLSearchParams({grade:f.grade,section:f.section||"",active:"1",date:f.attendance_date});const d=await api("/admin/students?"+q);
+ try{const q=new URLSearchParams({grade:f.grade,section:f.section||"",active:"1",date:f.attendance_date});const [d,existing]=await Promise.all([api("/admin/students?"+q),api("/admin/attendance?"+new URLSearchParams({date:f.attendance_date,grade:f.grade,section:f.section||""}))]);
  rosterState.splice(0,rosterState.length,...d.students);
- $("attendanceRoster").innerHTML=d.students.length?d.students.map(s=>'<div class="attendance-row"><label>'+esc(s.full_name)+' · '+esc(s.username)+'<select data-attstudent="'+esc(s.id)+'"><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="excused">Excused</option></select></label></div>').join(""):"<p>No active students found in this class.</p>";
+ const saved=new Map(existing.records.map(x=>[x.student_id,x.status]));
+ $("attendanceRoster").innerHTML=d.students.length?d.students.map(s=>'<div class="attendance-row"><label>'+esc(s.full_name)+' · '+esc(s.username)+'<select data-attstudent="'+esc(s.id)+'"><option value="" '+(!saved.has(s.id)?"selected":"")+'>Select status</option><option value="present" '+(saved.get(s.id)==="present"?"selected":"")+'>Present</option><option value="absent" '+(saved.get(s.id)==="absent"?"selected":"")+'>Absent</option><option value="late" '+(saved.get(s.id)==="late"?"selected":"")+'>Late</option><option value="excused" '+(saved.get(s.id)==="excused"?"selected":"")+'>Excused</option></select></label></div>').join(""):"<p>No active students found in this class.</p>";
  }catch(e){$("attendanceRoster").textContent=e.message}
 };
 $("attendanceForm").onsubmit=async e=>{
  e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget)),records=[...$("attendanceRoster").querySelectorAll("[data-attstudent]")].map(s=>({student_id:s.dataset.attstudent,status:s.value}));
  if(!records.length){$("attendanceMsg").textContent="Load the class roster before saving attendance.";return}
+ if(records.some(x=>!x.status)){$("attendanceMsg").textContent="Select a status for every student before saving attendance.";return}
  try{const d=await api("/admin/attendance",{method:"POST",body:JSON.stringify({attendance_date:f.attendance_date,grade:f.grade,section:f.section||"",records})});$("attendanceMsg").textContent="Saved attendance for "+d.saved+" students.";await loadAttendanceReport()}catch(x){$("attendanceMsg").textContent=x.message}
 };
 async function loadAttendanceReport(){
