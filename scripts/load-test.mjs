@@ -15,9 +15,11 @@ if (!Number.isInteger(users) || ![300, 550, 1000].includes(users)) {
 if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 100) {
   throw new Error("K23_LOAD_CONCURRENCY must be an integer from 1 to 100.");
 }
+
 const target = new URL(base);
-if (target.protocol !== "https:" || !target.hostname.includes("staging")) {
-  throw new Error("Load tests require HTTPS and a staging hostname containing 'staging'. Production targets are blocked.");
+const stagingHost = /(^|[.-])staging([.-]|$)/i.test(target.hostname);
+if (target.protocol !== "https:" || !stagingHost) {
+  throw new Error("Load tests require HTTPS on a clearly named staging hostname; production targets are blocked.");
 }
 if (!/^[a-zA-Z0-9_-]{1,80}$/.test(prefix)) {
   throw new Error("K23_LOAD_PREFIX may contain only letters, numbers, underscores and hyphens.");
@@ -27,11 +29,14 @@ const metrics = [];
 const request = async (url, options, label) => {
   const start = performance.now();
   try {
-    const response = await fetch(url, { ...options, signal: AbortSignal.timeout(20000) });
-    const elapsed = performance.now() - start;
-    metrics.push({ label, elapsed, status: response.status });
+    const response = await fetch(url, {
+      ...options,
+      redirect: "manual",
+      signal: AbortSignal.timeout(20000)
+    });
+    metrics.push({ label, elapsed: performance.now() - start, status: response.status });
     return response;
-  } catch (error) {
+  } catch {
     metrics.push({ label, elapsed: performance.now() - start, status: 0 });
     return null;
   }
@@ -41,8 +46,12 @@ const health = await request(base + "/api/health", {}, "health");
 if (!health?.ok) {
   throw new Error("Staging health check failed; no student journeys were started.");
 }
+
 const started = performance.now();
 let nextStudent = 0;
+let successfulLogins = 0;
+let completedJourneys = 0;
+
 const journey = async index => {
   const username = prefix + String(index + 1).padStart(4, "0");
   const login = await request(base + "/api/auth/login", {
@@ -52,24 +61,30 @@ const journey = async index => {
   }, "login");
   if (!login?.ok) return;
 
-  const cookies = typeof login.headers.getSetCookie === "function"
+  successfulLogins++;
+  const setCookies = typeof login.headers.getSetCookie === "function"
     ? login.headers.getSetCookie()
     : [login.headers.get("set-cookie") || ""];
-  const cookieLine = cookies.find(value => value.includes("k23_session=")) || "";
-  const cookie = cookieLine.match(/(?:^|[,;\\s])(k23_session=[^;,\\s]+)/)?.[1];
-  if (!cookie) {
+  const cookieHeader = setCookies.find(value => /(?:^|[,;\\s])k23_session=/.test(value)) || "";
+  const cookieValue = cookieHeader.match(/(?:^|[,;\\s])(k23_session=[^;,\\s]+)/)?.[1];
+  if (!cookieValue) {
     metrics.push({ label: "cookie", elapsed: 0, status: 0 });
     return;
   }
 
+  let journeyOk = true;
   for (const [path, label] of [
     ["/api/auth/me", "session"],
     ["/api/exams", "exams"],
     ["/api/results", "results"],
     ["/api/transcript", "transcript"]
   ]) {
-    await request(base + path, { headers: { Cookie: cookie } }, label);
+    const response = await request(base + path, {
+      headers: { Cookie: cookieValue }
+    }, label);
+    if (!response?.ok) journeyOk = false;
   }
+  if (journeyOk) completedJourneys++;
 };
 
 const workers = Array.from({ length: Math.min(concurrency, users) }, async () => {
@@ -80,6 +95,7 @@ const workers = Array.from({ length: Math.min(concurrency, users) }, async () =>
   }
 });
 await Promise.all(workers);
+
 const duration = (performance.now() - started) / 1000;
 const percentile = (values, p) => values.length
   ? values.slice().sort((a, b) => a - b)[Math.min(values.length - 1, Math.ceil(values.length * p) - 1)]
@@ -98,15 +114,18 @@ for (const [label, values] of Object.entries(groups)) {
     p95_ms: Math.round(percentile(times, 0.95)),
     p99_ms: Math.round(percentile(times, 0.99)),
     max_ms: Math.round(Math.max(...times))
-  }) + "\\n");
+  }) + "\n");
 }
 
 const failedRequests = metrics.filter(value => value.status < 200 || value.status >= 300).length;
-process.stdout.write(JSON.stringify({
+const summary = {
   virtual_students: users,
   max_concurrent_journeys: Math.min(concurrency, users),
+  successful_logins: successfulLogins,
+  completed_journeys: completedJourneys,
   total_requests: metrics.length,
   failed_requests: failedRequests,
   duration_seconds: Number(duration.toFixed(2))
-}) + "\\n");
-if (failedRequests) process.exitCode = 1;
+};
+process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+if (failedRequests || completedJourneys !== users) process.exitCode = 1;
