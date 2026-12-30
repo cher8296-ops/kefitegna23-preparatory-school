@@ -278,6 +278,67 @@ const start=u.pathname.match(/^\/api\/exams\/([^/]+)\/start$/);
 const save=u.pathname.match(/^\/api\/attempts\/([^/]+)\/save$/);if(save&&req.method==="POST"){if(user.role!=="student")return json({error:"Student account required"},403);const b=await body(req);if(!b||!b.answers||typeof b.answers!=="object"||Array.isArray(b.answers))return json({error:"Invalid answers"},400);const a=await env.DB.prepare("SELECT * FROM attempts WHERE id=? AND student_id=? AND status='in_progress'").bind(save[1],user.id).first();if(!a)return json({error:"Active attempt not found"},404);if(Math.floor(Date.now()/1000)>=a.expires_at)return json({error:"Time expired"},409);if(Object.keys(b.answers).length>200)return json({error:"Too many answers"},400);const qs=await env.DB.prepare("SELECT id FROM questions WHERE exam_id=?").bind(a.exam_id).all();const allowed=new Set(qs.results.map(q=>q.id));for(const [id,value] of Object.entries(b.answers)){if(!allowed.has(id)||typeof value!=="string"||value.length>5000)return json({error:"Invalid answer data"},400)}await env.DB.prepare("UPDATE attempts SET answers_json=? WHERE id=? AND status='in_progress'").bind(JSON.stringify(b.answers),a.id).run();return json({saved:true})}
 const submit=u.pathname.match(/^\/api\/attempts\/([^/]+)\/submit$/);if(submit&&req.method==="POST"){const b=await body(req);if(user.role!=="student")return json({error:"Student account required"},403);const a=await env.DB.prepare("SELECT * FROM attempts WHERE id=? AND student_id=?").bind(submit[1],user.id).first();if(!a)return json({error:"Attempt not found"},404);if(a.status!=="in_progress")return json({error:"Already submitted"},409);const expired=Math.floor(Date.now()/1000)>=a.expires_at;if(!expired&&(!b||!b.answers||typeof b.answers!=="object"||Array.isArray(b.answers)||Object.keys(b.answers).length>200))return json({error:"Invalid answers"},400);let submittedAnswers;if(expired){try{submittedAnswers=JSON.parse(a.answers_json||"{}")}catch{return json({error:"Saved answers are unreadable; administrator review is required"},409)}if(!submittedAnswers||typeof submittedAnswers!=="object"||Array.isArray(submittedAnswers))return json({error:"Saved answers are invalid; administrator review is required"},409)}else{submittedAnswers=b.answers}const qs=await env.DB.prepare("SELECT id,question_type,correct_answer,points FROM questions WHERE exam_id=?").bind(a.exam_id).all();const allowed=new Set(qs.results.map(q=>q.id));for(const [id,value] of Object.entries(submittedAnswers)){if(!allowed.has(id)||typeof value!=="string"||value.length>5000)return json({error:"Invalid answer data"},400)}let score=0;for(const q of qs.results)if(q.question_type!=="short_answer"&&String(submittedAnswers[q.id]??"").trim().toLowerCase()===String(q.correct_answer??"").trim().toLowerCase())score+=q.points;const manual=qs.results.some(q=>q.question_type==="short_answer");const saved=await env.DB.prepare("UPDATE attempts SET answers_json=?,score=?,submitted_at=?,status=? WHERE id=? AND status='in_progress'").bind(JSON.stringify(submittedAnswers),score,Math.floor(Date.now()/1000),manual?"submitted":"graded",a.id).run();if(!saved.meta.changes)return json({error:"Attempt was already submitted"},409);await audit(env,user,"exam_submitted",a.exam_id);return json({submitted:true,status:manual?"submitted":"graded",score:manual?null:score,max_score:a.max_score})}
 if(u.pathname==="/api/admin/users"&&req.method==="POST"){if(!["admin","teacher"].includes(user.role)&&!await canManageUsers(env,user))return json({error:"Staff access required"},403);const b=await body(req);if(user.role==="teacher"&&b?.role!=="student")return json({error:"Teachers may create student accounts only"},403);if(!b?.username||!b.full_name||!b.password||typeof b.password!=="string"||b.password.length<12||!["student","teacher"].includes(b.role))return json({error:"Valid username, full name, student/teacher role and a 12+ character password are required"},400);const id=uid();try{await env.DB.prepare("INSERT INTO users(id,username,full_name,email,role,grade,section,password_hash) VALUES(?,?,?,?,?,?,?,?)").bind(id,b.username,b.full_name,b.email||null,b.role,b.grade||null,b.section||null,await pwHash(b.password)).run()}catch{return json({error:"Username or email already exists"},409)}await audit(env,user,"user_created",id);return json({created:true,id},201)}
+// Reusable question bank: authors create drafts; a different reviewer must approve before exam use.
+if(u.pathname==="/api/admin/question-bank"&&["GET","POST"].includes(req.method)){
+ if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
+ if(req.method==="GET"){
+  const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50)),offset=Math.max(0,Number(u.searchParams.get("offset"))||0);
+  const filters=[],values=[];
+  if(user.role==="teacher"){filters.push("(q.created_by=? OR q.status='approved')");values.push(user.id)}
+  for(const [key,col,max] of [["subject","q.subject",120],["grade","q.grade",40],["topic","q.topic",160],["status","q.status",30],["question_type","q.question_type",30]]){
+   const value=u.searchParams.get(key);if(value){if(value.length>max)return json({error:"Invalid "+key+" filter"},400);filters.push(col+"=?");values.push(value)}
+  }
+  const where=filters.length?" WHERE "+filters.join(" AND "):"";
+  const rows=await env.DB.prepare("SELECT q.id,q.subject,q.grade,q.topic,q.learning_outcome,q.cognitive_level,q.difficulty_level,q.question_type,q.prompt,q.options_json,q.points,q.status,q.reviewed_by,q.reviewed_at,q.review_notes,q.created_at,q.updated_at,u.full_name AS author_name FROM question_bank_items q JOIN users u ON u.id=q.created_by"+where+" ORDER BY q.updated_at DESC LIMIT ? OFFSET ?").bind(...values,limit,offset).all();
+  const count=await env.DB.prepare("SELECT COUNT(*) n FROM question_bank_items q"+where).bind(...values).first();
+  return json({items:rows.results.map(x=>({...x,options:x.options_json?JSON.parse(x.options_json):[]})),total:count.n,limit,offset});
+ }
+ const b=await body(req),types=["mcq","true_false","short_answer"],levels=["remember","understand","apply","analyze","evaluate","create"],difficulties=["easy","medium","hard"];
+ const subject=String(b?.subject||"").trim(),grade=String(b?.grade||"").trim(),prompt=String(b?.prompt||"").trim(),type=b?.question_type,points=Number(b?.points);
+ if(!subject||subject.length>120||!grade||grade.length>40||!prompt||prompt.length>5000||!types.includes(type)||!Number.isFinite(points)||points<=0||points>1000)return json({error:"Subject, grade, question text, supported question type and points (0–1000) are required"},400);
+ let options=null,answer=String(b.correct_answer??"").trim();
+ if(type==="mcq"){
+  if(!Array.isArray(b.options)||b.options.length<2||b.options.length>10||b.options.some(x=>typeof x!=="string"||!x.trim()||x.length>500)||new Set(b.options.map(x=>x.trim())).size!==b.options.length||!b.options.includes(b.correct_answer))return json({error:"MCQ needs 2–10 unique options and one matching correct answer"},400);
+  options=JSON.stringify(b.options.map(x=>x.trim()));
+ }else if(type==="true_false"&&!["True","False"].includes(answer))return json({error:"True/False answer must be True or False"},400);
+ if(type!=="short_answer"&&!answer)return json({error:"An objective correct answer is required"},400);
+ if(answer.length>1000)return json({error:"Correct answer is too long"},400);
+ const id=uid(),now=Math.floor(Date.now()/1000),level=levels.includes(b.cognitive_level)?b.cognitive_level:"understand",difficulty=difficulties.includes(b.difficulty_level)?b.difficulty_level:"medium";
+ await env.DB.prepare("INSERT INTO question_bank_items(id,created_by,subject,grade,topic,learning_outcome,cognitive_level,difficulty_level,question_type,prompt,options_json,correct_answer,points,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)").bind(id,user.id,subject,grade,String(b.topic||"").trim().slice(0,160),String(b.learning_outcome||"").trim().slice(0,500),level,difficulty,type,prompt,options,answer||null,points,now,now).run();
+ await audit(env,user,"question_bank_item_created",id);return json({created:true,id,status:"draft"},201);
+}
+const bankReview=u.pathname.match(/^\/api\/admin\/question-bank\/([^/]+)\/review$/);
+if(bankReview&&req.method==="POST"){
+ if(user.role!=="admin"&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Independent question-bank reviewer access required"},403);
+ const item=await env.DB.prepare("SELECT id,created_by,status FROM question_bank_items WHERE id=?").bind(bankReview[1]).first();
+ if(!item)return json({error:"Question-bank item not found"},404);
+ if(item.created_by===user.id)return json({error:"Authors cannot approve their own question-bank items"},403);
+ if(item.status==="retired")return json({error:"Retired question-bank items cannot be reviewed"},409);
+ const b=await body(req),status=b?.status;
+ if(!["approved","changes_required","retired"].includes(status))return json({error:"Review status must be approved, changes_required or retired"},400);
+ const notes=String(b.notes||"").trim();if(status!=="approved"&&notes.length<10)return json({error:"A review note of at least 10 characters is required"},400);
+ const now=Math.floor(Date.now()/1000);
+ await env.DB.prepare("UPDATE question_bank_items SET status=?,reviewed_by=?,reviewed_at=?,review_notes=?,updated_at=? WHERE id=?").bind(status,user.id,now,notes.slice(0,1500),now,item.id).run();
+ await audit(env,user,"question_bank_item_"+status,item.id);return json({reviewed:true,status,reviewed_at:now});
+}
+const bankAttach=u.pathname.match(/^\/api\/admin\/question-bank\/([^/]+)\/add-to-exam$/);
+if(bankAttach&&req.method==="POST"){
+ if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
+ const b=await body(req),item=await env.DB.prepare("SELECT * FROM question_bank_items WHERE id=? AND status='approved'").bind(bankAttach[1]).first();
+ if(!item)return json({error:"Only approved question-bank items can be added to an examination"},404);
+ const exam=await env.DB.prepare("SELECT id,subject,grade,created_by,status FROM exams WHERE id=? AND status='draft'").bind(String(b?.exam_id||"")).first();
+ if(!exam)return json({error:"Draft examination not found"},404);
+ if(user.role==="teacher"&&exam.created_by!==user.id)return json({error:"You can only edit examinations you created"},403);
+ if(exam.grade!==item.grade||exam.subject.toLowerCase()!==item.subject.toLowerCase())return json({error:"Question-bank subject and grade must match the examination"},400);
+ const existing=await env.DB.prepare("SELECT id FROM questions WHERE exam_id=? AND prompt=? LIMIT 1").bind(exam.id,item.prompt).first();
+ if(existing)return json({error:"This question already exists in the examination"},409);
+ const position=await env.DB.prepare("SELECT COALESCE(MAX(position),0)+1 n FROM questions WHERE exam_id=?").bind(exam.id).first(),id=uid(),now=Math.floor(Date.now()/1000);
+ await env.DB.prepare("INSERT INTO questions(id,exam_id,position,prompt,question_type,options_json,correct_answer,points,topic,cognitive_level,response_config_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,exam.id,position.n,item.prompt,item.question_type,item.options_json,item.correct_answer,item.points,item.topic,item.cognitive_level,JSON.stringify({learning_outcome:item.learning_outcome,difficulty_level:item.difficulty_level})).run();
+ const snapshot=JSON.stringify({id,prompt:item.prompt,question_type:item.question_type,options:item.options_json?JSON.parse(item.options_json):[],correct_answer:item.correct_answer,points:item.points,topic:item.topic,cognitive_level:item.cognitive_level,position:position.n,source_bank_item_id:item.id});
+ await env.DB.prepare("INSERT INTO question_versions(id,question_id,version_number,snapshot_json,changed_by,changed_at) VALUES(?,?,1,?,?,?)").bind(uid(),id,snapshot,user.id,now).run();
+ await audit(env,user,"question_bank_item_added_to_exam",item.id);return json({added:true,question_id:id,position:position.n},201);
+}
+
 // Candidate self-registration and controlled exam-centre scheduling.
 const examSessionsStudent=u.pathname.match(/^\/api\/exams\/([^/]+)\/sessions$/);
 if(examSessionsStudent&&req.method==="GET"){
