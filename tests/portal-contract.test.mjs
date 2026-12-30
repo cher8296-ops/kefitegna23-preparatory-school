@@ -71,6 +71,11 @@ assert.doesNotMatch(js.slice(js.indexOf("async function start(id)"),js.indexOf("
 assert.match(js, /async function parseXlsxRows\(file\)/, "Account management must parse native XLSX workbooks");
 assert.match(js, /DecompressionStream\("deflate-raw"\)/, "XLSX ZIP decompression must use the browser compression API");
 assert.match(html, /\.xlsx,application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/, "Account import file picker must accept native XLSX");
+assert.match(js, /file\.size>10\*1024\*1024/, "XLSX import must enforce a bounded file size");
+assert.match(js, /count>2000/, "XLSX import must bound archive entry counts");
+assert.match(js, /entry\.uncompressed>20\*1024\*1024/, "XLSX import must bound decompressed entry sizes");
+assert.match(js, /row\.slice\(headers\.length\)/, "XLSX import must reject non-empty unexpected columns");
+
 
 
 assert.match(worker, /const acknowledgeExam=u\.pathname\.match/, "Student must have a dedicated exam-instruction acknowledgement route");
