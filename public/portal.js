@@ -50,7 +50,7 @@ async function downloadTablePdf(filename,title,columns,rows,summary=[]){
   const head=pdfAscii("<< /Type /XObject /Subtype /Image /Width "+(w)+" /Height "+h+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+images[i].length+" >>\nstream\n");
   objects[imageIds[i]]=pdfBytes([head,images[i],pdfAscii("\nendstream")]);
   const stream=pdfAscii("q 842 0 0 595 0 0 cm /Im0 Do Q");
-  objects[contentIds[i]]=pdfAscii("<< /Length "+stream.length+" >>\nstream\n"+new TextDecoder().decode(stream)+"\nendstream");
+  objects[contentIds[i]]=pdfBytes([pdfAscii("<< /Length "+stream.length+" >>\nstream\n"),stream,pdfAscii("\nendstream")]);
  }
  const chunks=[pdfAscii("%PDF-1.4\n%K23\n")],offsets=[0];let offset=chunks[0].length;
  for(let id=1;id<objects.length;id++){offsets[id]=offset;const chunk=pdfBytes([pdfAscii(id+" 0 obj\n"),objects[id],pdfAscii("\nendobj\n")]);chunks.push(chunk);offset+=chunk.length}
