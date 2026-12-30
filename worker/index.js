@@ -9,6 +9,7 @@ function cookie(req){return(req.headers.get("Cookie")||"").split(";").map(x=>x.t
 const setCookie=(t,n)=>"k23_session="+t+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age="+n;
 async function getUser(req,env){const t=cookie(req);if(!t)return null;const s=await env.DB.prepare("SELECT user_id FROM sessions WHERE token_hash=? AND expires_at>?").bind(await digest(t),Math.floor(Date.now()/1000)).first();if(!s)return null;return env.DB.prepare("SELECT id,username,full_name,email,role,grade,section FROM users WHERE id=? AND active=1").bind(s.user_id).first()}
 const body=async r=>{try{return await r.json()}catch{return null}};
+const schoolToday=env=>new Intl.DateTimeFormat("en-CA",{timeZone:env.SCHOOL_TIME_ZONE||"Africa/Addis_Ababa"}).format(new Date());
 const secureShuffle=(items)=>{const a=[...items];for(let i=a.length-1;i>0;i--){const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
 function normalizedAnswer(value){return String(value??"").normalize("NFKC").trim().replace(/\s+/g," ").toLocaleLowerCase("en")}
 function candidateQuestion(q){
@@ -221,7 +222,7 @@ if(u.pathname==="/api/ai/tutor"&&req.method==="POST"){
  if(!env.AI)return json({error:"AI service is not configured yet"},503);
  const b=await body(req);const prompt=String(b?.prompt||"").trim(),lang=["en","om","am"].includes(b?.language)?b.language:"en";
  if(prompt.length<3||prompt.length>1800)return json({error:"Write a question between 3 and 1,800 characters."},400);
- const today=new Date().toISOString().slice(0,10);
+ const today=schoolToday(env);
  const quota=await env.DB.prepare("INSERT INTO ai_usage(user_id,day_key,request_count) VALUES(?,?,1) ON CONFLICT(user_id,day_key) DO UPDATE SET request_count=request_count+1 WHERE request_count<10 RETURNING request_count").bind(user.id,today).first();
  if(!quota)return json({error:"Daily AI tutor limit reached (10 questions). Try again tomorrow."},429);
  const langName={en:"English",om:"Afaan Oromoo",am:"Amharic"}[lang];
@@ -300,7 +301,7 @@ const submit=u.pathname.match(/^\/api\/attempts\/([^/]+)\/submit$/);if(submit&&r
 if(u.pathname==="/api/admin/students"&&req.method==="GET"){
  if(user.role!=="admin"&&!await hasAssignedRole(env,user,"portal_manager","school",null)&&user.role!=="teacher")return json({error:"Student-record administrator access required"},403);
  const limit=Math.min(200,Math.max(1,Number(u.searchParams.get("limit"))||100)),offset=Math.max(0,Number(u.searchParams.get("offset"))||0),filters=["role='student'"],values=[];
- if(user.role==="teacher"){const date=u.searchParams.get("date")||new Date().toISOString().slice(0,10);if(date.length!==10||date[4]!=="-"||date[7]!=="-"||Number.isNaN(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date)return json({error:"Valid attendance date is required"},400);const weekday=new Date(date+"T00:00:00Z").getUTCDay()||7;const gradeFilter=u.searchParams.get("grade"),sectionFilter=u.searchParams.get("section");if(!gradeFilter||!sectionFilter)return json({students:[],total:0,limit,offset});filters.push("grade=?","section=?","EXISTS(SELECT 1 FROM timetable_events t WHERE t.teacher_id=? AND t.grade=users.grade AND t.section=users.section AND t.status='active' AND t.weekday=? AND t.effective_from<=? AND t.effective_to>=?)");values.push(gradeFilter,sectionFilter,user.id,weekday,date,date);}
+ if(user.role==="teacher"){const date=u.searchParams.get("date")||schoolToday(env);if(date.length!==10||date[4]!=="-"||date[7]!=="-"||Number.isNaN(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date)return json({error:"Valid attendance date is required"},400);const weekday=new Date(date+"T00:00:00Z").getUTCDay()||7;const gradeFilter=u.searchParams.get("grade"),sectionFilter=u.searchParams.get("section");if(!gradeFilter||!sectionFilter)return json({students:[],total:0,limit,offset});filters.push("grade=?","section=?","EXISTS(SELECT 1 FROM timetable_events t WHERE t.teacher_id=? AND t.grade=users.grade AND t.section=users.section AND t.status='active' AND t.weekday=? AND t.effective_from<=? AND t.effective_to>=?)");values.push(gradeFilter,sectionFilter,user.id,weekday,date,date);}
  for(const [key,col,max] of [["grade","grade",40],["section","section",40]]){const value=u.searchParams.get(key);if(value){if(value.length>max)return json({error:"Invalid "+key+" filter"},400);if(user.role==="teacher"&&((key==="grade"&&value!==u.searchParams.get("grade"))||(key==="section"&&value!==u.searchParams.get("section"))))return json({error:"Teacher roster scope mismatch"},403);if(!(user.role==="teacher"&&((key==="grade"&&values[0]===value)||(key==="section"&&values[1]===value)))){filters.push(col+"=?");values.push(value)}}}
  const active=u.searchParams.get("active");if(active==="0"||active==="1"){filters.push("active=?");values.push(Number(active))}
  const where=" WHERE "+filters.join(" AND ");const rows=await env.DB.prepare("SELECT id,username,full_name,email,grade,section,active,created_at FROM users"+where+" ORDER BY grade,section,full_name LIMIT ? OFFSET ?").bind(...values,limit,offset).all();const count=await env.DB.prepare("SELECT COUNT(*) n FROM users"+where).bind(...values).first();return json({students:rows.results,total:count.n,limit,offset});
@@ -597,7 +598,7 @@ const schoolManager=async()=>user.role==="admin"||await hasAssignedRole(env,user
 const staffCanManageSchool=async()=>await schoolManager()||user.role==="teacher";
 const timetablePath=u.pathname.match(/^\/api\/admin\/timetable\/([^/]+)$/);
 if(u.pathname==="/api/timetable/me"&&req.method==="GET"){
- const date=u.searchParams.get("date")||new Date().toISOString().slice(0,10);
+ const date=u.searchParams.get("date")||schoolToday(env);
  if(!validIsoDate(date))return json({error:"A valid date (YYYY-MM-DD) is required"},400);
  const weekday=new Date(date+"T00:00:00Z").getUTCDay()||7;
  const query=user.role==="student"
@@ -636,7 +637,7 @@ if(timetablePath&&req.method==="DELETE"){
  if(!r.meta.changes)return json({error:"Active timetable entry not found"},404);
  await audit(env,user,"timetable_entry_cancelled",timetablePath[1]);return json({cancelled:true});
 }
-const attendanceFilter=(date,month)=>{if(date){if(!validIsoDate(date))throw Error("Invalid attendance date");return ["attendance_date=?",[date]]}if(month){if(typeof month!=="string"||!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month))throw Error("Invalid attendance month");const [year,m]=month.split("-").map(Number);return ["attendance_date>=? AND attendance_date<?",[month+"-01",new Date(Date.UTC(year,m,1)).toISOString().slice(0,10)]]}return ["attendance_date=?",[new Date().toISOString().slice(0,10)]]};
+const attendanceFilter=(date,month)=>{if(date){if(!validIsoDate(date))throw Error("Invalid attendance date");return ["attendance_date=?",[date]]}if(month){if(typeof month!=="string"||!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month))throw Error("Invalid attendance month");const [year,m]=month.split("-").map(Number);return ["attendance_date>=? AND attendance_date<?",[month+"-01",new Date(Date.UTC(year,m,1)).toISOString().slice(0,10)]]}return ["attendance_date=?",[schoolToday(env)]]};
 if((u.pathname==="/api/admin/attendance"||u.pathname==="/api/admin/attendance.csv")&&req.method==="GET"){
  if(!await staffCanManageSchool())return json({error:"School attendance access required"},403);
  let filter;try{filter=attendanceFilter(u.searchParams.get("date"),u.searchParams.get("month"))}catch(e){return json({error:e.message},400)}
