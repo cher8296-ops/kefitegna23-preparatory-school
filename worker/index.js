@@ -447,8 +447,11 @@ if(examRegistrations&&req.method==="GET"){
 const appealAttempt=u.pathname.match(/^\/api\/attempts\/([^/]+)\/appeal$/);
 if(appealAttempt&&req.method==="POST"){
  if(user.role!=="student")return json({error:"Student account required"},403);
- const a=await env.DB.prepare("SELECT id,status,submitted_at,graded_at FROM attempts WHERE id=? AND student_id=?").bind(appealAttempt[1],user.id).first();
+ const a=await env.DB.prepare("SELECT a.id,a.status,a.submitted_at,a.graded_at,e.id exam_id,e.results_release_mode,e.closes_at FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.id=? AND a.student_id=?").bind(appealAttempt[1],user.id).first();
  if(!a||a.status!=="graded")return json({error:"Only graded attempts can be appealed"},409);
+ const appealNow=Math.floor(Date.now()/1000);
+ if(a.results_release_mode==="after_all_sessions"&&(a.closes_at>appealNow||(await env.DB.prepare("SELECT COUNT(*) n FROM exam_sessions WHERE exam_id=? AND status IN ('scheduled','open') AND ends_at>?").bind(a.exam_id,appealNow).first()).n>0))return json({error:"Appeals open after the school releases results"},409);
+ if(a.results_release_mode==="after_grading"){const releaseCheck=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM attempts WHERE exam_id=? AND status IN ('submitted','in_progress')) pending,(SELECT COUNT(*) FROM exam_sessions WHERE exam_id=? AND status IN ('scheduled','open') AND ends_at>?) active").bind(a.exam_id,a.exam_id,appealNow).first();if(a.closes_at>appealNow||releaseCheck.pending||releaseCheck.active)return json({error:"Appeals open after the school releases results"},409)}
  if(Math.floor(Date.now()/1000)-(a.graded_at||a.submitted_at||0)>7*86400)return json({error:"The seven-day appeal period has ended"},409);
  const b=await body(req),reason=String(b?.reason||"").trim();if(reason.length<10||reason.length>3000)return json({error:"Appeal reason must be 10–3000 characters"},400);
  try{const id=uid();await env.DB.prepare("INSERT INTO exam_appeals(id,attempt_id,student_id,reason,submitted_at) VALUES(?,?,?,?,?)").bind(id,a.id,user.id,reason,Math.floor(Date.now()/1000)).run();await audit(env,user,"exam_appeal_submitted",id);return json({submitted:true,id},201)}catch{return json({error:"An appeal already exists for this attempt"},409)}
