@@ -55,6 +55,15 @@ This project uses Cloudflare Workers static assets and D1. Deployment is deliber
 
 The expected health endpoint is `https://kefitegna23-preparatory-school.cher8296.workers.dev/api/health`. Do not enter real student data or run high-stakes examinations until staging, authorization, restore, accessibility and load checks have passed.
 
+
+### Database backup and recovery
+- **Manual SQL export:** GitHub Actions → **Backup K23 TSM D1 database**. Requires the same `CLOUDFLARE_API_TOKEN` secret and `CLOUDFLARE_ACCOUNT_ID` variable. The workflow exports D1 SQL, records a SHA-256 checksum and stores a private workflow artifact for 30 days. Restrict repository Actions/artifact access because the export may contain student records.
+- **Point-in-time recovery:** GitHub Actions → **Restore K23 TSM D1 point in time**. This is a destructive in-place restore of the configured D1 database and requires the exact confirmation word `RESTORE` plus a timestamp within Cloudflare's supported retention window. Confirm the account/database and take an export before running it. Do not use it as a routine test on production.
+- These workflows are configured but **have not been run against the live Cloudflare account**. A successful restore drill and integrity verification remain mandatory before production.
+- **Load testing:** GitHub Actions → **K23 TSM staging load test**. It requires a staging hostname containing `staging`, unique pre-seeded student accounts, a shared staging password, and the repository secret/variable names shown in the workflow. It exercises login, session, exams, results and transcript routes at 100, 250 or 500 concurrent virtual students. It intentionally refuses a non-staging hostname. It has not yet been executed; no capacity claim is made.
+- **Reports:** CSV files are UTF-8/Excel-compatible. The portal's Print / Save PDF buttons invoke the browser print dialog; choose Save as PDF. This is not a server-side PDF report generator. Native XLSX workbook import/export remains a gap.
+- **School timetable and attendance:** the latest D1 migration adds weekly timetable entries and daily student attendance. Apply the migration only to the intended staging/production D1 database after verifying the account and taking a backup.
+
 ## Free plan limits and AI costs
 The intended hosting target is Cloudflare Workers Free + D1 Free + the free `workers.dev` subdomain. Cloudflare currently lists 100,000 Worker requests/day, 10 ms CPU per invocation, and D1 free allowances of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage. Workers AI includes 10,000 Neurons/day at no charge; usage above this requires a Paid plan. The app additionally limits each account to 10 AI tutor prompts/day. These allowances are shared/account-wide, can change, and are not a guarantee of 100–500 simultaneous users. A custom domain normally requires owning a domain. Check the current official pricing pages before launch.
 
@@ -62,7 +71,7 @@ The intended hosting target is Cloudflare Workers Free + D1 Free + the free `wor
 This repository is an evolving development foundation, not yet an independently audited production examination platform. AI tutor, marking and autosave code require staging tests against a real Cloudflare account and D1 database before use with student records. The Amharic interface is an initial translation pass and should receive review by a fluent Amharic-speaking school representative before public launch. Before real student records or high-stakes exams:
 - test every workflow on real Android phones, tablets and computers;
 - review and test the login throttling and add Cloudflare edge rate limiting/WAF rules; protect the initial-admin bootstrap route with a one-time secret and remove/disable it after setup;
-- implement CSV/PDF exports, automated scheduled backups and tested restore; add proper audit review and admin account recovery;
+- verify the manual CSV backup artifact and guarded point-in-time restore workflow in the intended Cloudflare account; run a restore drill before real student records; PDF output is browser Print → Save as PDF, not a server-generated PDF file; native XLSX import/export is not yet implemented; add admin account recovery;
 - review privacy, retention, safeguarding, accessibility and school policies;
 - test backup restoration, concurrent exam submissions and load for the expected 100–500 students;
 - conduct a security review and a supervised pilot with dummy accounts/data.
