@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 const worker = readFileSync("worker/index.js", "utf8");
 const schema = readFileSync("migrations/0010_secure_question_bank.sql", "utf8");
+const extendedSchema = readFileSync("migrations/0011_extended_question_types.sql", "utf8");
 
 for (const route of [
   "/api/admin/question-bank",
@@ -24,4 +25,11 @@ assert.match(worker, /question_bank_item_created/);
 assert.ok(worker.includes('"question_bank_item_"+status'), "Question-bank review must be audited");
 assert.ok(worker.includes("new Set(b.options.map(x=>x.trim()))"), "MCQ options must be unique");
 assert.ok(schema.includes("CHECK(status IN ('draft','approved','changes_required','retired'))"));
-assert.ok(schema.includes("CHECK(question_type IN ('mcq','true_false','short_answer'))"));
+assert.ok(schema.includes("CHECK(question_type IN ('mcq','true_false','short_answer'))"), "Base migration preserves legacy question types");
+assert.match(extendedSchema,/CHECK\\(question_type IN \\('mcq','true_false','short_answer','fill_blank','matching'\\)\\)/,"Latest migration enables fill-in-blank and matching in the question bank");
+assert.match(worker,/response_config_json TEXT NOT NULL DEFAULT '\\{\\}'/);
+assert.match(worker,/question-bank items/);
+assert.match(worker,/q\.options_json,q\.points,q\.status/,"Question-bank listing returns options but not answer configuration");
+assert.match(worker,/Authorized gradebook access required/);
+assert.match(worker,/student_id,username,full_name,grade,section/);
+assert.match(worker,/attachment/);
