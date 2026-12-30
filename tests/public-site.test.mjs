@@ -26,3 +26,7 @@ assert.match(html, /No examination date, holiday or deadline is published until 
 assert.match(html, /Library hours, borrowing guidance/, "Library details must be published only when confirmed");
 assert.match(app, /data-en\]\[data-om\]\[data-am/, "Language switcher must handle all three languages");
 assert.match(app, /document\.documentElement\.lang=language/, "Language switcher must update document language");
+
+assert.match(html, /data-label-en="Open navigation"[\s\S]*?data-label-om=[\s\S]*?data-label-am=/, "Mobile navigation accessible label must be trilingual");
+assert.match(html, /<strong><span data-en="Every learner\."/ , "Translated hero motto must preserve its nested line break markup");
+assert.match(app, /data-label-en\]\[data-label-om\]\[data-label-am/, "Language switcher must update accessible labels");
