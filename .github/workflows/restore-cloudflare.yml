@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       timestamp:
-        description: "UTC timestamp or RFC3339 timestamp within the D1 Time Travel retention window"
+        description: "UTC Unix timestamp or RFC3339 timestamp within D1 Time Travel retention"
         required: true
         type: string
       confirmation:
-        description: "Type RESTORE to confirm this destructive in-place database restore"
+        description: "Type RESTORE to confirm destructive in-place recovery"
         required: true
         type: string
 
@@ -24,6 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Require explicit destructive-action confirmation
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
@@ -41,8 +45,4 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN."; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID."; exit 1; }
-          response="$(curl --fail-with-body --silent --show-error -X POST \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/62ebea71-3ef5-4739-a02e-03636e9a05da/time_travel/restore?timestamp=$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote(os.environ["RESTORE_TIME"], safe=""))')" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json")"
-          echo "$response" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d.get("result",{}), indent=2)); sys.exit(0 if d.get("success") else 1)'
+          npx --yes wrangler@4 d1 time-travel restore kefitegna23-tms --timestamp="$RESTORE_TIME" --force --json --config=wrangler.toml
