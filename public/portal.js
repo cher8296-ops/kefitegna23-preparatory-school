@@ -33,7 +33,18 @@ async function exams(){
   });
  }catch(e){box.textContent=e.message}
 }
-async function results(){try{const d=await api("/results");$("resultList").innerHTML=d.results.length?d.results.map(r=>"<article class='result-card'><p><b>"+esc(r.title)+"</b> — "+(r.score===null?(r.status==="graded_pending_release"?"Marked — awaiting school release":r.status==="submitted"?"Submitted — awaiting teacher marking":"Awaiting grading"):r.score+" / "+r.max_score+" ("+(r.max_score>0?(100*r.score/r.max_score).toFixed(2):"0")+"%"))+" <span class='muted'>("+esc(r.status)+")</span></p>"+(r.status==="graded"?"<button type='button' data-appeal='"+esc(r.attempt_id)+"'>Appeal this result</button>":"")+"</article>").join(""):"<p class='muted'>No results yet.</p>";$("resultList").querySelectorAll("[data-appeal]").forEach(b=>b.onclick=()=>{$("appealForm").elements.attempt_id.value=b.dataset.appeal;$("appealForm").scrollIntoView({behavior:"smooth",block:"center"})})}catch(e){$("resultList").textContent=e.message}}
+async function results(){
+ try{
+  const d=await api("/results");
+  $("resultList").innerHTML=d.results.length?d.results.map(r=>{
+   const released=r.status==="graded"&&r.score!==null;
+   let state=r.status==="graded_pending_release"?"Marked — awaiting school release":r.status==="submitted"?"Submitted — awaiting teacher marking":r.status;
+   let score=released?("Score: "+esc(r.score)+" / "+esc(r.max_score)+(Number(r.max_score)>0?" ("+(100*Number(r.score)/Number(r.max_score)).toFixed(2)+"%)":"")):state;
+   return "<article class=\"result-card\"><p><b>"+esc(r.title)+"</b> — "+score+" <span class=\"muted\">("+esc(r.status)+")</span></p>"+(released&&r.teacher_feedback?"<p>Teacher feedback: "+esc(r.teacher_feedback)+"</p>":"")+(released?"<button type=\"button\" data-appeal=\""+esc(r.attempt_id)+"\">Appeal this result</button>":"")+"</article>";
+  }).join(""):"<p class=\"muted\">No results yet.</p>";
+  $("resultList").querySelectorAll("[data-appeal]").forEach(b=>b.onclick=()=>{$("appealForm").elements.attempt_id.value=b.dataset.appeal;$("appealForm").scrollIntoView({behavior:"smooth",block:"center"})});
+ }catch(e){$("resultList").textContent=e.message}
+}
 async function loadTranscript(){try{const d=await api("/transcript");$("transcriptList").innerHTML=d.records.length?'<p><b>'+esc(d.student.full_name)+'</b> · '+esc(d.student.student_id)+' · Grade '+esc(d.student.grade||"—")+' / '+esc(d.student.section||"—")+'</p><table><thead><tr><th>Examination</th><th>Subject</th><th>Score</th><th>Status</th></tr></thead><tbody>'+d.records.map(r=>'<tr><td>'+esc(r.title)+'</td><td>'+esc(r.subject)+'</td><td>'+(r.score===null?"Not released":esc(r.score)+" / "+esc(r.max_score))+'</td><td>'+esc(r.status)+'</td></tr>').join("")+'</tbody></table>':"<p>No transcript records yet.</p>"}catch(e){$("transcriptList").textContent=e.message}}
 $("transcriptRefresh").onclick=loadTranscript;
 async function loadStudentDirectory(){try{const q=new URLSearchParams();if($("directoryGrade").value.trim())q.set("grade",$("directoryGrade").value.trim());if($("directorySection").value.trim())q.set("section",$("directorySection").value.trim());if($("directoryActive").value!=="")q.set("active",$("directoryActive").value);const d=await api("/admin/students?"+q.toString());$("directoryList").innerHTML=d.students.length?'<p>'+d.total+' student records</p><table><thead><tr><th>Student</th><th>Grade / Section</th><th>Email</th><th>Status</th></tr></thead><tbody>'+d.students.map(x=>'<tr><td>'+esc(x.full_name)+'<small>'+esc(x.username)+'</small></td><td>'+esc(x.grade||"—")+' / '+esc(x.section||"—")+'</td><td>'+esc(x.email||"—")+'</td><td>'+(x.active?"Active":"Inactive")+'</td></tr>').join("")+'</tbody></table>':"<p>No students match these filters.</p>"}catch(e){$("directoryList").textContent=e.message}}
