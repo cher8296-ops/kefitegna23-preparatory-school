@@ -6,11 +6,13 @@
 
 The comparison below is based on publicly accessible AAU Digital Learning Assessment guidance and test-taker instructions, including the June 2026 information booklet mirrored online and AAU Testing Center notices. Public descriptions do not expose AAU's complete internal software specification or source code. Therefore, this is a workflow benchmark, not a claim of exact technical equivalence.
 
-Public references:
-- AAU Digital Learning Assessment information booklet (June 2026, public mirror): https://www.studocu.com/row/document/addis-ababa-university/project-management/digital-learning-assessment-dla-info-booklet-june-2026-aau/171342922
-- AAU Digital Learning Assessment guidance (public mirror): https://www.scribd.com/document/1067987367/Guidelines-Digtial-Learning-Assessment-Revised-15-May-2025
-- AAU public student portal: https://portal.aau.edu.et/Web/Guest
-- AAU TMS portal: https://tms.aau.edu.et
+Official AAU references inspected on 30 December 2026:
+- **AAU Test Management System:** https://tms.aau.edu.et — publicly visible entry page identifies the service as “TMS - Test Management System” and presents a Sign In entry point. The public landing page does not expose authenticated candidate or staff workflows without an authorized account.
+- **AAU Student Portal:** https://portal.aau.edu.et — public page provides online exams, admission application/status, exam admission tickets, exam schedules, testing status, academic calendar, alumni services, announcements and password recovery entry points. Private student records remain behind sign-in.
+- **AAU Official Website:** https://www.aau.edu.et — public institutional website provides university information, research, publications, services, statistics, alumni, library, campus life, events, announcements, contact and leadership information.
+- Additional public workflow references (not AAU source code): https://www.studocu.com/row/document/addis-ababa-university/project-management/digital-learning-assessment-dla-info-booklet-june-2026-aau/171342922 and https://www.scribd.com/document/1067987367/Guidelines-Digtial-Learning-Assessment-Revised-15-May-2025.
+
+**Access boundary:** only public pages were inspected. No AAU account was logged into; no student data, session cookies, private endpoints, tokens, credentials, database content or protected source code were accessed or copied.
 
 ## Workflow comparison
 
@@ -29,18 +31,21 @@ Public references:
 | Technical support, backups and operational maintenance | Partial: incident reporting and audit events exist; production backups/restore are not verified | Implement off-site backup, restore drills, monitoring, support escalation and documented recovery objectives |
 | Integration with AAU iSIMS and AAU ID/first-time credentials | Not applicable as a direct integration: K23 is a separate school system | Use K23-issued school accounts. Do not reuse AAU IDs, passwords, APIs or credentials. Build only school-authorized SIS integration if later required. |
 
-## Verified repository evidence (30 December 2026)
+## K23 repository evidence and current implementation
 
-- The isolated staging workflow completed successfully on commit `70bdfb0501bff121ccf2cfd6adc5dc8309837eef` (run 1). Its steps provisioned/reused a separate staging D1 database, applied migrations to staging, deployed the staging Worker/static assets and passed `/api/health`. This does not prove full browser journeys, load capacity or production deployment.
-- CI validation runs `node --check` for the Worker and portal scripts, runs `node --test tests/*.test.mjs`, checks patch whitespace and applies SQL migrations to a clean SQLite database with a foreign-key check. These are repository checks, not a penetration test or full E2E browser suite.
-- The report UI includes browser-generated XLSX exports and client-generated PDF report files. Account import is CSV-only; server-side PDF generation and native XLSX import are not implemented.
-- A source-level review found that the candidate acknowledgement is currently a browser `confirm()` dialog, not a dedicated accessible candidate confirmation page. The student timetable and attendance flows exist in source but have not been validated through authenticated browser journeys.
+- The isolated staging workflow previously succeeded on commit `70bdfb0501bff121ccf2cfd6adc5dc8309837eef`, with a separate staging D1, Worker and health check. That successful run predates the latest UI/report changes; those changes are not yet verified on staging.
+- CI checks JavaScript syntax, source-contract tests, SQL migrations against clean SQLite and foreign-key integrity. Passing CI is not a penetration test or a real browser journey.
+- The exam candidate confirmation has been upgraded from `window.confirm()` to a semantic native `<dialog>` with labelled/described content, candidate/exam details and explicit start/cancel actions. Browser accessibility behavior still requires E2E validation.
+- Account import now accepts CSV and a first-worksheet XLSX file through bounded browser ZIP/XML parsing. The importer limits file size to 10 MB, archive entries to 2,000 and individual decompressed entries to 20 MB; it must still be tested with real Excel/LibreOffice workbooks, malformed archives and formula-injection cases.
+- Account, attendance and gradebook XLSX export exist. PDF generation remains client-side; server-side PDF generation with a font strategy for Amharic/Ethiopic is not yet implemented.
+- Public homepage now contains dedicated service cards for authenticated portal, exams/results, timetable/attendance and learning support. The school public website is an independent K23 design, not a copy of AAU's protected design or source.
+- Role-by-role browser E2E, independent security audit, live backup/restore drill and 300/550/1000-student load tests have not yet been executed and must not be reported as passed.
 
 ## Release gates for K23 TSM
 
 K23 TSM must not be represented as AAU-equivalent or production-ready until all gates below pass:
 
-1. Apply every migration to a clean database and to a staging D1 database; verify foreign keys and expected tables, including the candidate instruction-acknowledgement table.
+1. Apply every migration to clean SQLite and isolated staging D1; verify foreign keys, indexes and all expected tables.
 2. Test student, teacher, administrator, portal manager, test administrator, coordinator, supervisor, proctor and technology-monitor permissions, including negative cross-grade/cross-section tests.
 3. Run full student and staff journeys on Android phones, tablets and desktop browsers.
 4. Test timed exam expiry, autosave/resume, network loss/recovery, duplicate submissions and concurrent candidate load for the school's target population (100–500).
