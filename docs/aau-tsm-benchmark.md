@@ -18,7 +18,7 @@ Public references:
 |---|---|---|
 | Student identity and exam eligibility shown before the exam | Partial: K23 login returns the signed-in student profile and exam list is grade-scoped; proctor identity check can be required | Add a dedicated pre-exam confirmation screen showing full name, student ID, grade/section, exam title and scheduled session; require confirmation before Start |
 | Student accesses scheduled exam without separate ad-hoc exam registration | Partial: K23 supports school-created accounts and optional exam registration/session assignment | Add controlled bulk roster import and test that only eligible active students see assigned exams |
-| Exam instructions reviewed before starting | Partial: exam instructions are stored and returned by the API | Make instructions a mandatory pre-start acknowledgement and record the acknowledgement timestamp |
+| Exam instructions reviewed before starting | Implemented foundation: portal displays candidate/exam details and instructions in a confirmation step; server records acknowledgement against the current published version/checksum and audits it; exam start rejects missing or stale acknowledgement | Verify the full flow in browser E2E tests, including changed published content, cancelled sessions and network failure between acknowledgement and start |
 | Timed exam with question navigation and submission | Implemented foundation: timed attempts, persisted randomized order, saved answers, submit route and expiry finalizer | Add browser-refresh, network interruption, double-submit and simultaneous-submit end-to-end tests |
 | Proctor / testing-centre operations and identity verification | Implemented foundation: scoped staff roles, rosters, attendance, identity_checked status and incident workflow | Pilot with real staff roles and verify every role is denied out-of-scope records |
 | Scheduled sessions and venues | Implemented foundation: session scheduling, capacity and venue-overlap checks, candidate registration | Add end-to-end schedule changes, cancellation, waitlist and capacity-race tests |
@@ -33,7 +33,7 @@ Public references:
 
 K23 TSM must not be represented as AAU-equivalent or production-ready until all gates below pass:
 
-1. Apply every migration to a clean database and to a staging D1 database; verify foreign keys and expected tables.
+1. Apply every migration to a clean database and to a staging D1 database; verify foreign keys and expected tables, including the candidate instruction-acknowledgement table.
 2. Test student, teacher, administrator, portal manager, test administrator, coordinator, supervisor, proctor and technology-monitor permissions, including negative cross-grade/cross-section tests.
 3. Run full student and staff journeys on Android phones, tablets and desktop browsers.
 4. Test timed exam expiry, autosave/resume, network loss/recovery, duplicate submissions and concurrent candidate load for the school's target population (100–500).
