@@ -73,6 +73,7 @@ CREATE TABLE question_bank_items (
   prompt TEXT NOT NULL CHECK(length(prompt) BETWEEN 1 AND 5000),
   options_json TEXT,
   correct_answer TEXT,
+  response_config_json TEXT NOT NULL DEFAULT '{}',
   points REAL NOT NULL CHECK(points > 0 AND points <= 1000),
   status TEXT NOT NULL DEFAULT 'draft'
     CHECK(status IN ('draft','approved','changes_required','retired')),
@@ -82,7 +83,8 @@ CREATE TABLE question_bank_items (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-INSERT INTO question_bank_items SELECT * FROM _k23_question_bank_backup;
+INSERT INTO question_bank_items(id,created_by,subject,grade,topic,learning_outcome,cognitive_level,difficulty_level,question_type,prompt,options_json,correct_answer,points,status,reviewed_by,reviewed_at,review_notes,created_at,updated_at)
+SELECT id,created_by,subject,grade,topic,learning_outcome,cognitive_level,difficulty_level,question_type,prompt,options_json,correct_answer,points,status,reviewed_by,reviewed_at,review_notes,created_at,updated_at FROM _k23_question_bank_backup;
 CREATE INDEX question_bank_filter_idx
   ON question_bank_items(subject,grade,topic,status,cognitive_level,difficulty_level);
 CREATE INDEX question_bank_author_idx
