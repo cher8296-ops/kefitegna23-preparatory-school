@@ -42,10 +42,8 @@ This project uses Cloudflare Workers static assets and D1. Deployment is deliber
 5. Review `.github/workflows/deploy-cloudflare.yml`. It applies remote D1 migrations first, deploys the Worker/static assets second, then checks `/api/health`. It is manual-only (`workflow_dispatch`) and does not deploy on every push.
 
 ### Deploy the feature branch
-1. Open GitHub **Actions → Deploy K23 TSM to Cloudflare**.
-2. Choose the `feature/tms-platform` branch in the **Run workflow** selector. Do not select `main` while the pull request remains unmerged.
-3. Start the workflow only after verifying the secret, variable, database ID and intended Cloudflare account.
-4. Confirm every workflow step succeeds, including remote D1 migrations, deployment and the health check. A successful GitHub code-validation workflow alone does not deploy the site.
+- **Staging (safe verification):** use GitHub Actions → **Provision and deploy K23 TSM staging**. This workflow checks out `feature/tms-platform`, provisions/reuses the separate `k23-tsm-staging` D1 database, generates an isolated Wrangler config, applies migrations only to staging, deploys the staging Worker and checks its health endpoint. The last verified staging run is recorded separately from production deployment.
+- **Production (owner approval required):** GitHub Actions → **Deploy K23 TSM to Cloudflare** is a separate manual workflow targeting the production `kefitegna23-tms` database and production Worker. Do not run it merely because staging or CI passed. Verify a backup, migration review, school approval and rollback plan first.
 
 ### Create the first administrator securely
 1. After deployment, set a strong one-time secret directly in Cloudflare Workers **Settings → Variables and Secrets** as a secret named `BOOTSTRAP_KEY`. Never paste this value into ChatGPT, an issue, a commit or a normal GitHub variable.
@@ -53,7 +51,7 @@ This project uses Cloudflare Workers static assets and D1. Deployment is deliber
 3. Verify the first administrator can sign in at `https://kefitegna23-preparatory-school.cher8296.workers.dev/portal`. The setup endpoint refuses to create another administrator after one exists.
 4. Remove or rotate the bootstrap secret after successful setup, and verify normal login still works.
 
-The expected health endpoint is `https://kefitegna23-preparatory-school.cher8296.workers.dev/api/health`. Do not enter real student data or run high-stakes examinations until staging, authorization, restore, accessibility and load checks have passed.
+The expected health endpoint is `https://kefitegna23-preparatory-school.cher8296.workers.dev/api/health`. Do not enter real student data or run high-stakes examinations until staging, authorization, restore, accessibility and load checks have passed. The staging Worker is `https://kefitegna23-preparatory-school-staging.cher8296.workers.dev`; its health endpoint is `/api/health`. Staging deployment does not deploy or migrate production.
 
 
 ### Database backup and recovery
