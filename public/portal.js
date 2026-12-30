@@ -67,6 +67,8 @@ $("questionBankForm").onsubmit=async e=>{
  const options=f.options.split("|").map(x=>x.trim()).filter(Boolean);
  const payload={subject:f.subject,grade:f.grade,prompt:f.prompt,question_type:f.question_type,correct_answer:f.correct_answer,options,topic:f.topic,learning_outcome:f.learning_outcome,cognitive_level:f.cognitive_level,difficulty_level:f.difficulty_level,points:Number(f.points)};
  if(f.question_type!=="mcq")delete payload.options;
+ if(f.question_type==="fill_blank")payload.response_config={accepted_answers:f.accepted_answers.split("|").map(x=>x.trim()).filter(Boolean)};
+ if(f.question_type==="matching")payload.response_config={pairs:f.matching_pairs.split("|").map(x=>x.split("=")).filter(x=>x.length===2).map(x=>({left:x[0].trim(),right:x[1].trim()}))};
  try{const d=await api("/admin/question-bank",{method:"POST",body:JSON.stringify(payload)});$("questionBankMsg").textContent="Draft saved. Item ID: "+d.id;e.currentTarget.reset();await loadQuestionBank()}catch(x){$("questionBankMsg").textContent=x.message}
 };
 
@@ -117,8 +119,9 @@ async function start(id){
   const q=$("questions");
   q.innerHTML=current.questions.map((x,i)=>{
    const opts=x.question_type==="true_false"?["True","False"]:x.options;
-   const answer=x.question_type==="short_answer"
+   const answer=(x.question_type==="short_answer"||x.question_type==="fill_blank")
     ?'<textarea name="'+esc(x.id)+'" rows="4" maxlength="5000" aria-label="Answer to question '+(i+1)+'" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:6px"></textarea>'
+    :x.question_type==="matching"?'<div class="matching-response">'+(x.response_config?.left_items||[]).map(left=>'<label class="option">'+esc(left)+' <select data-match-question="'+esc(x.id)+'" data-match-left="'+esc(left)+'" aria-label="Match '+esc(left)+'"><option value="">Choose a match</option>'+(x.response_config?.right_options||[]).map(right=>'<option value="'+esc(right)+'">'+esc(right)+'</option>').join("")+'</select></label>').join("")+'</div>'
     :opts.map(o=>'<label class="option"><input type="radio" name="'+esc(x.id)+'" value="'+esc(o)+'"> '+esc(o)+'</label>').join("");
    return '<article class="question" data-question-index="'+i+'" aria-label="Question '+(i+1)+'"><h3>'+(i+1)+". "+esc(x.prompt)+' <span class="muted">('+x.points+' points)</span></h3>'+answer+'</article>';
   }).join("");
@@ -126,6 +129,11 @@ async function start(id){
    current.questions.forEach(question=>{
     const v=current.saved_answers[question.id];if(v===undefined)return;
     const area=document.querySelector("textarea[name="+CSS.escape(question.id)+"]");
+    if(question.question_type==="matching"){
+     let matches={};try{matches=JSON.parse(String(v))}catch{}
+     document.querySelectorAll('select[data-match-question]').forEach(select=>{if(select.dataset.matchQuestion===question.id)select.value=matches[select.dataset.matchLeft]||""});
+     return;
+    }
     const radios=[...document.querySelectorAll('input[type="radio"]')].filter(x=>x.name===question.id);
     const selected=radios.find(x=>x.value===String(v));
     if(selected)selected.checked=true;else if(area)area.value=v;
@@ -147,7 +155,10 @@ function collectAnswers(){
  current.questions.forEach(q=>{
   const selected=[...document.querySelectorAll('input[type="radio"]')].find(x=>x.name===q.id&&x.checked);
   const area=document.querySelector("textarea[name="+CSS.escape(q.id)+"]");
-  answers[q.id]=selected?selected.value:(area?area.value:"");
+  if(q.question_type==="matching"){
+   const matches={};document.querySelectorAll('select[data-match-question]').forEach(select=>{if(select.dataset.matchQuestion===q.id)matches[select.dataset.matchLeft]=select.value});
+   answers[q.id]=JSON.stringify(matches);
+  }else answers[q.id]=selected?selected.value:(area?area.value:"");
  });return answers;
 }
 function showQuestion(index){
