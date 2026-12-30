@@ -3,7 +3,7 @@ export function sessionCookie(headers) {
     ? headers.getSetCookie()
     : [headers?.get("set-cookie") || ""];
   for (const value of values) {
-    const match = String(value).match(/(?:^|[,;\\s])(k23_session=[^;,\\s]+)/);
+    const match = String(value).match(/(?:^|[,;\s])(k23_session=[^;,\s]+)/);
     if (match) return match[1];
   }
   return null;
