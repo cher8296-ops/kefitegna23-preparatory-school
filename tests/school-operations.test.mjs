@@ -49,10 +49,11 @@ for (const id of [
 ]) assert.ok(html.includes('id="' + id + '"'), "Portal must include " + id);
 for (const token of [
   "parseCsvRows", "loadAccounts", "loadTimetable", "loadMyTimetable",
-  "loadAttendanceReport", "Print / Save PDF", "data-edittimetable",
+  "loadAttendanceReport", "data-edittimetable",
   "data-toggleaccount", "data-appeal"
 ]) assert.ok(portal.includes(token), "Portal must implement " + token);
 
+assert.ok(html.includes("Print / Save PDF"), "Portal must provide print-to-PDF controls");
 assert.match(portal, /studentTimetablePanel/);
 assert.match(portal, /isSchoolAdmin\(\)\|\|isTeacher\(\)/);
 assert.match(portal, /await loadMyTimetable\(\)/);
