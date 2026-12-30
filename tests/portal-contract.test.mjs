@@ -56,3 +56,9 @@ assert.match(js, /now>=exam\.closes_at/, "Student portal must prevent late exam 
 assert.match(js, /questionNav/, "Student portal must provide question navigation");
 assert.match(js, /All answers saved/, "Student portal must report autosave success");
 assert.match(js, /beforeunload/, "Student portal must warn before leaving an active attempt");
+
+assert.match(worker, /const acknowledgeExam=u\.pathname\.match/, "Student must have a dedicated exam-instruction acknowledgement route");
+assert.match(worker, /exam_instructions_acknowledged/, "Instruction acknowledgement must be written to the audit log");
+assert.match(worker, /exam_version,content_checksum,acknowledged_at/, "Acknowledgement must record the published version and checksum");
+assert.match(worker, /Review and acknowledge the current examination instructions before starting/, "Exam start must reject missing or stale instruction acknowledgement");
+assert.match(js, /\/acknowledge/, "Portal must acknowledge exam instructions before starting");
