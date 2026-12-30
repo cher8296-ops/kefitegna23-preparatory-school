@@ -32,23 +32,28 @@ Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase 
 - Expired attempts are finalized by a Cloudflare Worker scheduled handler: server-saved answers are used, objective questions are marked, and attempts with written answers remain pending teacher grading. Submission updates are conditional to prevent duplicate finalization.
 
 ## Cloudflare deployment (free-tier target)
-This project uses Cloudflare Workers static assets and D1. A Cloudflare account and a one-time setup by the repository owner are required. No API keys or passwords should be committed to GitHub.
+This project uses Cloudflare Workers static assets and D1. Deployment is deliberately manual and must be initiated by the repository owner after configuring credentials. No API keys, bootstrap secrets or passwords belong in source control.
 
-1. In Cloudflare Dashboard, open **Workers & Pages → D1 SQL Database** and create a database named `kefitegna23-tms`.
-2. Copy the database ID into `wrangler.toml`, replacing `REPLACE_WITH_D1_DATABASE_ID`.
-3. Confirm that the D1 database ID is real (the placeholder must be replaced) and that the Worker has the required bindings/secrets. The cron trigger in `wrangler.toml` runs the expiry finalizer every minute after deployment.
-4. Install Node.js and Wrangler on a trusted computer:
-   `npm install -g wrangler`
-5. Authenticate:
-   `wrangler login`
-6. Apply the schema and updates:
-   `wrangler d1 migrations apply kefitegna23-tms --remote`
-7. Set a strong one-time bootstrap secret:
-   `wrangler secret put BOOTSTRAP_KEY`
-8. Deploy:
-   `wrangler deploy`
-9. Create the first administrator using the bootstrap endpoint. Send a POST JSON request to `https://YOUR-WORKER.workers.dev/api/setup/admin` with `bootstrap_key`, `username`, `full_name`, and a unique password of at least 12 characters. Do this only over HTTPS and keep the bootstrap key private. The endpoint locks itself after the first admin exists.
-10. Sign in at `https://YOUR-WORKER.workers.dev/portal`. The homepage is at the root URL.
+### One-time GitHub Actions setup
+1. Confirm the Cloudflare D1 database exists with the exact name `kefitegna23-tms` and ID configured in `wrangler.toml`. The repository currently points to database ID `62ebea71-3ef5-4739-a02e-03636e9a05da`; do not change it unless you intentionally provision a different database and update the configuration.
+2. Create a Cloudflare API token with only the account permissions required to deploy Workers and apply D1 migrations. Do not use a Global API Key.
+3. In GitHub repository **Settings → Secrets and variables → Actions → Secrets**, add `CLOUDFLARE_API_TOKEN`.
+4. In **Settings → Secrets and variables → Actions → Variables**, add `CLOUDFLARE_ACCOUNT_ID` with the Cloudflare account ID.
+5. Review `.github/workflows/deploy-cloudflare.yml`. It applies remote D1 migrations first, deploys the Worker/static assets second, then checks `/api/health`. It is manual-only (`workflow_dispatch`) and does not deploy on every push.
+
+### Deploy the feature branch
+1. Open GitHub **Actions → Deploy K23 TSM to Cloudflare**.
+2. Choose the `feature/tms-platform` branch in the **Run workflow** selector. Do not select `main` while the pull request remains unmerged.
+3. Start the workflow only after verifying the secret, variable, database ID and intended Cloudflare account.
+4. Confirm every workflow step succeeds, including remote D1 migrations, deployment and the health check. A successful GitHub code-validation workflow alone does not deploy the site.
+
+### Create the first administrator securely
+1. After deployment, set a strong one-time secret directly in Cloudflare Workers **Settings → Variables and Secrets** as a secret named `BOOTSTRAP_KEY`. Never paste this value into ChatGPT, an issue, a commit or a normal GitHub variable.
+2. Send an HTTPS POST request to `https://kefitegna23-preparatory-school.cher8296.workers.dev/api/setup/admin` with JSON fields `bootstrap_key`, `username`, `full_name`, and a unique password of at least 12 characters. Keep the key and administrator password private.
+3. Verify the first administrator can sign in at `https://kefitegna23-preparatory-school.cher8296.workers.dev/portal`. The setup endpoint refuses to create another administrator after one exists.
+4. Remove or rotate the bootstrap secret after successful setup, and verify normal login still works.
+
+The expected health endpoint is `https://kefitegna23-preparatory-school.cher8296.workers.dev/api/health`. Do not enter real student data or run high-stakes examinations until staging, authorization, restore, accessibility and load checks have passed.
 
 ## Free plan limits and AI costs
 The intended hosting target is Cloudflare Workers Free + D1 Free + the free `workers.dev` subdomain. Cloudflare currently lists 100,000 Worker requests/day, 10 ms CPU per invocation, and D1 free allowances of 5 million rows read/day, 100,000 rows written/day and 5 GB total storage. Workers AI includes 10,000 Neurons/day at no charge; usage above this requires a Paid plan. The app additionally limits each account to 10 AI tutor prompts/day. These allowances are shared/account-wide, can change, and are not a guarantee of 100–500 simultaneous users. A custom domain normally requires owning a domain. Check the current official pricing pages before launch.
