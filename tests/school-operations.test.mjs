@@ -29,7 +29,7 @@ for (const route of [
 
 assert.match(worker, /School administrator access required/);
 assert.match(worker, /Teachers may mark attendance only for their assigned class timetable/);
-assert.match(worker, /Teachers may only view/);
+assert.match(worker, /Teacher roster scope mismatch/);
 assert.match(worker, /Timetable conflict: teacher, class\/section or room is already scheduled/);
 assert.match(worker, /Import 1–25 rows per batch/);
 assert.match(worker, /No later batches were attempted/);
