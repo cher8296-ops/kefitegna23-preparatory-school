@@ -93,6 +93,42 @@ A further read-only inspection was performed against publicly reachable AAU page
 ### Implementation rule
 AAU is a reference for user journeys and service categories, not a source of K23 content. K23 must publish only school-approved dates, contacts, fees, policies, people, events and resources. Any guest-facing candidate lookup must avoid exposing whether arbitrary IDs, phone numbers or email addresses exist.
 
+
+## Existing Kefitegna 23 public SIMS reference inspected — 30 December 2026
+
+The school's currently reachable public SIMS site was also inspected read-only. This is a useful migration and continuity reference, distinct from the three AAU references.
+
+### Publicly visible current modules
+- Home, school news/blog, photo gallery and survey entry.
+- Calendar, authentication/equivalency, announcement categories (news, notice board, events), promotion form and regional/national result submission form.
+- Online admission, resources, publications, policy/strategy, educational statistics, legal documents and gallery.
+- Support ticket submission and ticket tracking, service, about, contact, status and sign-in.
+- Linked learning/wiki, calendar and certificate-verification subdomains.
+
+### Current public admission form — privacy and data-minimization finding
+The publicly readable admission form describes student and guardian identity/contact/address fields, prior-school/transfer information, document uploads, fee/payment evidence and an extensive special-needs/health-related field set. This is a strong warning for K23 redesign: do not blindly reproduce this data collection. Before migrating or rebuilding admission, school leadership and a qualified Ethiopian privacy professional must define lawful purpose, necessity, access scope, retention/deletion, guardian consent for minors, secure file handling and breach response. Health and disability details are particularly sensitive; collect only what is strictly necessary for a defined accommodation purpose, keep it separately access-controlled, and never expose it in general student or teacher views. Do not migrate existing SIMS data into K23 without school authorization and a reviewed data-mapping/consent plan.
+
+### Continuity and migration implications
+- Preserve approved school content and operational processes (announcements, notice board, events, admission, publication/resource, educational statistics, legal/policy documents, gallery, support tickets and status) through an authorized export/migration plan.
+- Do not assume the current vendor's private database, APIs, source code, credentials, payment configuration or attachments are available for reuse.
+- Before retiring any existing system, export only records the school is authorized to control, reconcile counts and document retention; run a pilot and maintain a rollback plan.
+- Current public website labels the institution as a secondary school, while the requested K23 product identity is **Kefitegna23 Preparatory School**. K23's official name and content must follow school leadership's verified designation, not silently copy stale public wording.
+- Public contact details and school photos should be reused only after the school confirms they remain current and authorizes republication.
+
+### Additional K23 backlog derived from school-specific public modules
+| Existing school module | K23 target | Current repository state |
+|---|---|---|
+| News / notice board / events | Admin-managed trilingual posts, audience, category, publish/expiry, attachments | Public placeholder only; CMS feed not implemented |
+| Calendar | Approved academic calendar and school events, Ethiopian/Gregorian display | Public placeholder plus internal class timetable; shared event calendar not implemented |
+| Admission | Privacy-minimized applicant workflow, reference number, document review, status tracking | Not implemented as public applicant workflow |
+| Promotion / regional-national results submission | Authorized staff submission, validation, review, audit and export | Not implemented |
+| Resources / publications / policy / legal docs | Searchable school-approved document library with access levels and version history | Public section placeholder; no document CMS |
+| Educational statistics | Aggregated, privacy-preserving school statistics | No verified public dashboard |
+| Gallery | Consent-reviewed media gallery and accessibility text | No managed gallery |
+| Support tickets / ticket tracking | Ticket categories, status, priority, staff assignment, response and audit | No end-to-end helpdesk |
+| Authentication/equivalency / certificate verification | Registrar-approved workflow with non-enumerable, rate-limited verification | No end-to-end certificate verification |
+| Parent/guardian workflows | Consent-based, student-linked limited access | Not implemented |
+
 ## Important limitations
 
 - Repository CI passing proves only the checks in the workflow; it is not a penetration test, load test, accessibility audit or live Cloudflare deployment.
