@@ -48,3 +48,36 @@
 .exam-navigation{display:flex;justify-content:space-between;gap:12px;margin:20px 0}
 .exam-navigation button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:600px){.question-nav button{min-width:36px;min-height:36px}.exam-progress{font-size:12px}}
+
+/* School operations: keyboard, touch, narrow screens and print/PDF support. */
+.admin-card input,.admin-card select,.admin-card textarea{max-width:100%;min-height:42px}
+.admin-card button,.admin-card a.ghost{min-height:42px}
+.admin-card table{width:100%;border-collapse:collapse;display:block;overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.admin-card th,.admin-card td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:normal}
+.admin-card th{background:#f7f9fc;color:var(--navy);font-size:12px}
+.admin-card td small{display:block;color:var(--muted)}
+.admin-card :focus-visible,.tab:focus-visible,.ghost:focus-visible{outline:3px solid #b98d3b;outline-offset:3px}
+.admin-card .attendance-row{padding:8px 0;border-bottom:1px solid var(--line)}
+.attendance-row label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.attendance-row select{width:min(220px,48%)}
+.result-card{padding:12px 0;border-bottom:1px solid var(--line)}
+.result-card button{min-height:42px}
+@media(max-width:760px){
+ .admin-grid{grid-template-columns:1fr!important}
+ .admin-card{padding:18px}
+ .admin-card form label{display:block}
+ .attendance-row label{align-items:flex-start;flex-direction:column}
+ .attendance-row select{width:100%}
+ .tabs{overflow-x:auto;flex-wrap:nowrap}
+ .tab{white-space:nowrap;min-height:44px}
+}
+@media print{
+ body{background:#fff;color:#000;font-size:11pt}
+ .topbar,footer,.tabs,button,a.ghost,#loginView,#examView,#logout{display:none!important}
+ .wrap{max-width:none;margin:0;padding:0}
+ .panel,.admin-card{display:block!important;border:0;box-shadow:none;padding:0;margin:0 0 18px;break-inside:avoid}
+ table{display:table!important;overflow:visible!important;width:100%!important;font-size:9pt}
+ tr{break-inside:avoid}
+ th,td{border:1px solid #999!important;padding:5px!important}
+ input,select,textarea{border:0!important}
+}
