@@ -289,9 +289,9 @@ if(u.pathname==="/api/admin/question-bank"&&["GET","POST"].includes(req.method))
    const value=u.searchParams.get(key);if(value){if(value.length>max)return json({error:"Invalid "+key+" filter"},400);filters.push(col+"=?");values.push(value)}
   }
   const where=filters.length?" WHERE "+filters.join(" AND "):"";
-  const rows=await env.DB.prepare("SELECT q.id,q.subject,q.grade,q.topic,q.learning_outcome,q.cognitive_level,q.difficulty_level,q.question_type,q.prompt,q.options_json,q.points,q.status,q.reviewed_by,q.reviewed_at,q.review_notes,q.created_at,q.updated_at,u.full_name AS author_name FROM question_bank_items q JOIN users u ON u.id=q.created_by"+where+" ORDER BY q.updated_at DESC LIMIT ? OFFSET ?").bind(...values,limit,offset).all();
+  const rows=await env.DB.prepare("SELECT q.id,q.created_by,q.subject,q.grade,q.topic,q.learning_outcome,q.cognitive_level,q.difficulty_level,q.question_type,q.prompt,q.options_json,q.points,q.status,q.reviewed_by,q.reviewed_at,q.review_notes,q.created_at,q.updated_at,u.full_name AS author_name FROM question_bank_items q JOIN users u ON u.id=q.created_by"+where+" ORDER BY q.updated_at DESC LIMIT ? OFFSET ?").bind(...values,limit,offset).all();
   const count=await env.DB.prepare("SELECT COUNT(*) n FROM question_bank_items q"+where).bind(...values).first();
-  return json({items:rows.results.map(x=>({...x,options:x.options_json?JSON.parse(x.options_json):[]})),total:count.n,limit,offset});
+  const canReview=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null);return json({items:rows.results.map(x=>({...x,options:x.options_json?JSON.parse(x.options_json):[]})),total:count.n,limit,offset,can_review:canReview,current_user_id:user.id});
  }
  const b=await body(req),types=["mcq","true_false","short_answer"],levels=["remember","understand","apply","analyze","evaluate","create"],difficulties=["easy","medium","hard"];
  const subject=String(b?.subject||"").trim(),grade=String(b?.grade||"").trim(),prompt=String(b?.prompt||"").trim(),type=b?.question_type,points=Number(b?.points);
