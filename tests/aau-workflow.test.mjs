@@ -9,7 +9,9 @@ const loadTest = readFileSync("scripts/load-test.mjs", "utf8");
 // Public AAU DLA workflow benchmark: candidate identity, assigned assessment,
 // clear instructions, timed navigation, saved answers and controlled results.
 assert.match(worker, /SELECT id,username,full_name,email,role,grade,section FROM users/);
-assert.match(portal, /Candidate: .*Examination:/);
+assert.match(portal, /confirmCandidate/);
+assert.match(portal, /confirmExamTitle/);
+assert.match(portal, /examConfirmDialog/);
 assert.match(worker, /exam_acknowledgements/);
 assert.match(worker, /Review and acknowledge the current examination instructions before starting/);
 assert.match(worker, /identity_check_required/);
