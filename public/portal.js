@@ -288,7 +288,7 @@ const parseCsvRows=text=>{
  const rows=[];let row=[],cell="",quoted=false;
  for(let i=0;i<text.length;i++){const ch=text[i],next=text[i+1];if(quoted){if(ch==='"'&&next==='"'){cell+='"';i++}else if(ch==='"')quoted=false;else cell+=ch}else if(ch==='"')quoted=true;else if(ch===","){row.push(cell);cell=""}else if(ch==="\n"){row.push(cell.replace(/\r$/,""));if(row.some(v=>v.trim()))rows.push(row);row=[];cell=""}else cell+=ch}
  if(quoted)throw Error("CSV contains an unclosed quoted field");row.push(cell.replace(/\r$/,""));if(row.some(v=>v.trim()))rows.push(row);if(!rows.length)throw Error("CSV file is empty");
- const headers=rows.shift().map(x=>x.trim().toLowerCase());
+ const headers=rows.shift().map((x,i)=>(i===0?x.replace(/^\\uFEFF/,""):x).trim().toLowerCase());
  if(new Set(headers).size!==headers.length||!["username","full_name","role","password"].every(x=>headers.includes(x)))throw Error("CSV headers must include unique username,full_name,role,password columns");
  return rows.map((r,i)=>{if(r.length!==headers.length)throw Error("CSV row "+(i+2)+" has "+r.length+" fields; expected "+headers.length);return Object.fromEntries(headers.map((h,j)=>[h,r[j].trim()]))});
 };
@@ -304,7 +304,7 @@ $("accountsLoad").onclick=loadAccounts;
 $("accountsImport").onclick=async()=>{
  if(!isSchoolAdmin())return;
  const file=$("accountsCsv").files?.[0];if(!file){$("accountsImportMsg").textContent="Choose a CSV file first.";return}
- try{const rows=parseCsvRows(await file.text());if(!confirm("Import "+rows.length+" accounts? Each batch is validated before its accounts are created. This action creates accounts and cannot be automatically undone."))return;
+ try{const rows=parseCsvRows(await file.text());const usernames=new Set(),emails=new Set();for(let i=0;i<rows.length;i++){const r=rows[i],u=String(r.username||"").trim().toLowerCase(),e=String(r.email||"").trim().toLowerCase();if(!u||!r.full_name||!["student","teacher"].includes(r.role)||String(r.password||"").length<12||String(r.password||"").length>256)throw Error("CSV row "+(i+2)+" has missing or invalid required fields.");if(usernames.has(u)||(e&&emails.has(e)))throw Error("CSV contains a duplicate username or email at row "+(i+2)+". No accounts were imported.");usernames.add(u);if(e)emails.add(e)}if(!confirm("Import "+rows.length+" accounts? Each batch is validated before its accounts are created. This action creates accounts and cannot be automatically undone."))return;
  let count=0;for(let i=0;i<rows.length;i+=25){const d=await api("/admin/users/import",{method:"POST",body:JSON.stringify({records:rows.slice(i,i+25)})});count+=d.imported}
  $("accountsImportMsg").textContent="Successfully imported "+count+" accounts."; $("accountsCsv").value="";await loadAccounts();
  }catch(e){$("accountsImportMsg").textContent=e.message+" No later batches were attempted."}
