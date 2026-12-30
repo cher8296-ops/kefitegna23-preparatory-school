@@ -31,5 +31,5 @@ assert.ok(extendedSchema.includes("response_config_json TEXT NOT NULL DEFAULT '{
 assert.match(worker,/question-bank items/);
 assert.match(worker,/q\.options_json,q\.points,q\.status/,"Question-bank listing returns options but not answer configuration");
 assert.match(worker,/Authorized gradebook access required/);
-assert.match(worker,/student_id,username,full_name,grade,section/);
+assert.ok(worker.includes("SELECT id,username,full_name,email,grade,section,active,created_at FROM users"), "Student directory returns the intended student record fields");
 assert.match(worker,/attachment/);
