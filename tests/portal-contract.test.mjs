@@ -59,6 +59,19 @@ assert.match(js, /now>=exam\.closes_at/, "Student portal must prevent late exam 
 assert.match(js, /questionNav/, "Student portal must provide question navigation");
 assert.match(js, /All answers saved/, "Student portal must report autosave success");
 assert.match(js, /beforeunload/, "Student portal must warn before leaving an active attempt");
+assert.ok(html.includes('id="examConfirmDialog"'), "Candidate must receive a dedicated examination confirmation dialog");
+assert.match(html, /aria-labelledby="examConfirmTitle"/, "Exam confirmation dialog must have an accessible name");
+assert.match(html, /aria-describedby="examConfirmHelp"/, "Exam confirmation dialog must have accessible instructions");
+for (const id of ["confirmCandidate","confirmStudentId","confirmGradeSection","confirmExamTitle","confirmSubject","confirmDuration","confirmWindow","confirmInstructions","confirmError"]) {
+ assert.ok(ids.has(id), "Exam confirmation dialog must show "+id);
+}
+assert.match(js, /dialog\.showModal\(\)/, "Exam confirmation must use the native accessible modal dialog");
+assert.match(js, /examConfirmStart.*focus/, "Keyboard focus must move to the explicit exam-start action");
+assert.doesNotMatch(js.slice(js.indexOf("async function start(id)"),js.indexOf("async function submit(auto)")), /confirm\(/, "Starting an exam must not rely on a browser confirm dialog");
+assert.match(js, /async function parseXlsxRows\(file\)/, "Account management must parse native XLSX workbooks");
+assert.match(js, /DecompressionStream\("deflate-raw"\)/, "XLSX ZIP decompression must use the browser compression API");
+assert.match(html, /\.xlsx,application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/, "Account import file picker must accept native XLSX");
+
 
 assert.match(worker, /const acknowledgeExam=u\.pathname\.match/, "Student must have a dedicated exam-instruction acknowledgement route");
 assert.match(worker, /exam_instructions_acknowledged/, "Instruction acknowledgement must be written to the audit log");
