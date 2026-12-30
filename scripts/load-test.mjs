@@ -1,4 +1,5 @@
 import { performance } from "node:perf_hooks";
+import { sessionCookie } from "./session-cookie.mjs";
 
 const base = String(process.env.K23_LOAD_URL || "").replace(/\/$/, "");
 const prefix = String(process.env.K23_LOAD_PREFIX || "");
@@ -62,11 +63,7 @@ const journey = async index => {
   if (!login?.ok) return;
 
   successfulLogins++;
-  const setCookies = typeof login.headers.getSetCookie === "function"
-    ? login.headers.getSetCookie()
-    : [login.headers.get("set-cookie") || ""];
-  const cookieHeader = setCookies.find(value => /(?:^|[,;\\s])k23_session=/.test(value)) || "";
-  const cookieValue = cookieHeader.match(/(?:^|[,;\\s])(k23_session=[^;,\\s]+)/)?.[1];
+  const cookieValue = sessionCookie(login.headers);
   if (!cookieValue) {
     metrics.push({ label: "cookie", elapsed: 0, status: 0 });
     return;
