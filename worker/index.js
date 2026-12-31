@@ -272,7 +272,7 @@ if(u.pathname==="/api/admin/certificates/requests"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT r.*,u.username,u.full_name,u.email,c.id AS issued_id,c.certificate_no,c.issued_at,c.revoked_at FROM certificate_requests r JOIN users u ON u.id=r.student_id LEFT JOIN issued_certificates c ON c.request_id=r.id ORDER BY CASE r.status WHEN 'submitted' THEN 0 WHEN 'under_review' THEN 1 ELSE 2 END,r.created_at LIMIT 500").all();
  return json({requests:rows.results});
 }
-const certificateReview=u.pathname.match(/^\\/api\\/admin\\/certificates\\/requests\\/([^/]+)$/);
+const certificateReview=u.pathname.match(/^\/api\/admin\/certificates\/requests\/([^/]+)$/);
 if(certificateReview&&req.method==="PATCH"){
  if(!canManageSchoolNow)return json({error:"Registrar access required"},403);
  const b=await body(req),status=String(b?.status||""),note=String(b?.registrar_note||"").trim().slice(0,2000);
@@ -284,7 +284,7 @@ if(certificateReview&&req.method==="PATCH"){
  await env.DB.prepare("UPDATE certificate_requests SET status=?,reviewer_note=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=?").bind(status,note,user.id,now,now,old.id).run();
  await audit(env,user,"certificate_request_reviewed",old.id);return json({updated:true,status});
 }
-const certificateIssue=u.pathname.match(/^\\/api\\/admin\\/certificates\\/requests\\/([^/]+)\\/issue$/);
+const certificateIssue=u.pathname.match(/^\/api\/admin\/certificates\/requests\/([^/]+)\/issue$/);
 if(certificateIssue&&req.method==="POST"){
  if(!canManageSchoolNow)return json({error:"Registrar approval required"},403);
  const request=await env.DB.prepare("SELECT * FROM certificate_requests WHERE id=?").bind(certificateIssue[1]).first();
@@ -297,7 +297,7 @@ if(certificateIssue&&req.method==="POST"){
  await env.DB.prepare("UPDATE certificate_requests SET status='issued',reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='approved'").bind(user.id,now,now,request.id).run();
  await audit(env,user,"certificate_issued",id);return json({issued:true,certificate_no:certificateNo,verification_code:verificationCode,issued_at:now},201);
 }
-const certificateRevoke=u.pathname.match(/^\\/api\\/admin\\/certificates\\/issued\\/([^/]+)\\/revoke$/);
+const certificateRevoke=u.pathname.match(/^\/api\/admin\/certificates\/issued\/([^/]+)\/revoke$/);
 if(certificateRevoke&&req.method==="POST"){
  if(!canManageSchoolNow)return json({error:"Registrar access required"},403);
  const b=await body(req),reason=String(b?.reason||"").trim();
