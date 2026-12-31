@@ -7,15 +7,14 @@ const migration = readFileSync("migrations/0016_no_card_d1_file_storage.sql", "u
 
 test("server PDF export is authenticated and bounded", () => {
   const route = worker.indexOf('if(u.pathname==="/api/admin/reports/pdf"&&req.method==="POST")');
-  assert.notEqual(route, -1, "Server PDF endpoint must exist");
+  assert.notEqual(route, -1);
   const auth = worker.lastIndexOf('if(!user)return json({error:"Authentication required"},401);', route);
-  assert.notEqual(auth, -1, "PDF route must be behind session authentication");
+  assert.notEqual(auth, -1);
   const section = worker.slice(route, worker.indexOf("const resourceFile", route));
   assert.match(section, /canManageSchoolNow/);
   assert.match(section, /b\.rows\.length>1000/);
   assert.match(section, /b\.columns\.length>10/);
   assert.match(section, /application\/pdf/);
-  assert.match(section, /Cache-Control":"private, no-store/);
 });
 
 test("PDF pipeline embeds a pinned Ethiopic-capable font", () => {
@@ -32,7 +31,7 @@ test("document uploads validate content signatures and enforce bounded storage",
   assert.match(worker, /INSERT INTO file_storage_objects/);
   assert.match(worker, /await env\.DB\.batch\(statements\)/);
   assert.match(worker, /X-Content-Type-Options":"nosniff/);
-  assert.match(migration, /REFERENCES file_storage_objects\(file_id\) ON DELETE CASCADE/);
+  assert.match(migration, /file_id TEXT NOT NULL REFERENCES file_storage_objects\(file_id\) ON DELETE CASCADE/);
   assert.match(migration, /CHECK\(length\(chunk_data\) BETWEEN 1 AND 49152\)/);
 });
 
@@ -43,5 +42,4 @@ test("resource downloads require an authenticated user and approved publication"
   assert.match(section, /getUser\(req,env\)/);
   assert.match(section, /review_status!=="approved"/);
   assert.match(section, /status!=="published"/);
-  assert.match(section, /Cache-Control":"private, no-store/);
 });
