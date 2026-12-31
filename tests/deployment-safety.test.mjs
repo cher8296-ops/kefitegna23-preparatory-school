@@ -30,3 +30,16 @@ assert.match(backup, /retention-days: 30/, "Database backup artifact retention m
 assert.match(restore, /workflow_dispatch:/, "Point-in-time restore must be explicitly manual");
 assert.match(restore, /test "\$CONFIRMATION" = "RESTORE"/, "Destructive restore must require exact confirmation");
 assert.match(restore, /--force/, "Restore command is destructive and must remain documented as such");
+
+const wrangler = readFileSync("wrangler.toml", "utf8");
+const fileStorageMigration = readFileSync("migrations/0016_no_card_d1_file_storage.sql", "utf8");
+const worker = readFileSync("worker/index.js", "utf8");
+assert.doesNotMatch(wrangler, /\[\[r2_buckets\]\]/, "No-card deployment must not require an R2 bucket binding");
+assert.match(fileStorageMigration, /CREATE TABLE IF NOT EXISTS file_storage_objects/);
+assert.match(fileStorageMigration, /CREATE TABLE IF NOT EXISTS file_storage_chunks/);
+assert.match(worker, /async function reserveK23File/);
+assert.match(worker, /await env\.DB\.batch\(statements\)/, "Chunk writes must be batched atomically");
+assert.match(worker, /await reserveK23File\(env,id,checked\.bytes\.length,now\)/, "Admission and resource uploads must reserve quota");
+assert.match(worker, /K23_FILE_STORAGE_LIMIT=400\*1024\*1024/);
+assert.doesNotMatch(worker, /k23StorageCapacity/, "Legacy non-atomic capacity checks must be removed");
+assert.doesNotMatch(staging, /r2\/buckets/, "Staging provisioning must not require R2 API permissions");
