@@ -130,3 +130,27 @@ jobs:
           done
           echo "::error::Staging health check failed. Production resources were not targeted by this workflow."
           exit 1
+
+      - name: Install browser E2E dependencies
+        run: npm install --include=dev --no-audit --no-fund
+
+      - name: Install Chromium for staging browser checks
+        run: npx playwright install --with-deps chromium
+
+      - name: Run staging browser, responsive and accessibility tests
+        env:
+          K23_E2E_URL: https://kefitegna23-preparatory-school-staging.cher8296.workers.dev
+          K23_E2E_ADMIN_USERNAME: ${{ secrets.K23_E2E_ADMIN_USERNAME }}
+          K23_E2E_ADMIN_PASSWORD: ${{ secrets.K23_E2E_ADMIN_PASSWORD }}
+        run: npx playwright test
+
+      - name: Upload staging browser evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: k23-staging-playwright-${{ github.run_id }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: ignore
