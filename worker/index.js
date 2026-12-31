@@ -8,7 +8,7 @@ const K23_FILE_TYPES={
  "image/webp":{ext:"webp",magic:b=>String.fromCharCode(...b.slice(0,4))==="RIFF"&&String.fromCharCode(...b.slice(8,12))==="WEBP"}
 };
 async function inspectK23Upload(file){
- if(!file||typeof file.arrayBuffer!=="function"||!Number.isInteger(file.size)||file.size<1||file.size>10*1024*1024)throw new Error("Each file must be 1 byte to 10 MB.");
+ if(!file||typeof file.arrayBuffer!=="function"||!Number.isInteger(file.size)||file.size<1||file.size>2*1024*1024)throw new Error("Each file must be 1 byte to 2 MB on free storage.");
  const bytes=new Uint8Array(await file.arrayBuffer()),mime=Object.keys(K23_FILE_TYPES).find(type=>K23_FILE_TYPES[type].magic(bytes));
  if(!mime)throw new Error("Only verified PDF, JPEG, PNG and WebP files are accepted.");
  const hash=hex(await crypto.subtle.digest("SHA-256",bytes)),name=String(file.name||"document").normalize("NFKC").replace(/[^A-Za-z0-9._-]+/g,"-").slice(0,100)||"document";
@@ -41,6 +41,12 @@ async function buildK23Pdf(env,report){
 }
 
 const json=(d,s=200,h={})=>new Response(JSON.stringify(d),{status:s,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...h}});
+const K23_FILE_CHUNK_BYTES=48*1024,K23_FILE_STORAGE_LIMIT=400*1024*1024;
+async function storeK23File(env,id,bytes){for(let i=0;i<Math.ceil(bytes.length/K23_FILE_CHUNK_BYTES);i++){const part=bytes.slice(i*K23_FILE_CHUNK_BYTES,Math.min(bytes.length,(i+1)*K23_FILE_CHUNK_BYTES));await env.DB.prepare("INSERT INTO file_storage_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(id,i,part.buffer.slice(part.byteOffset,part.byteOffset+part.byteLength)).run();}return "d1:"+id;}
+async function readK23File(env,key){if(!String(key||"").startsWith("d1:"))return null;const rows=await env.DB.prepare("SELECT chunk_data FROM file_storage_chunks WHERE file_id=? ORDER BY chunk_index").bind(key.slice(3)).all();if(!rows.results.length)return null;const parts=rows.results.map(x=>new Uint8Array(x.chunk_data)),total=parts.reduce((n,x)=>n+x.length,0),out=new Uint8Array(total);let offset=0;for(const part of parts){out.set(part,offset);offset+=part.length;}return out;}
+async function deleteK23File(env,key){if(String(key||"").startsWith("d1:"))await env.DB.prepare("DELETE FROM file_storage_chunks WHERE file_id=?").bind(key.slice(3)).run();else if(env.FILES)await env.FILES.delete(key);}
+async function k23StorageCapacity(env,size){const row=await env.DB.prepare("SELECT (SELECT COALESCE(SUM(file_size),0) FROM resource_library)+(SELECT COALESCE(SUM(file_size),0) FROM admission_documents) AS bytes").first();return Number(row?.bytes||0)+size<=K23_FILE_STORAGE_LIMIT;}
+async function k23FileResponse(env,row,extraHeaders={}){let content;if(row.storage_backend==="d1"){content=await readK23File(env,row.storage_key);if(!content)return json({error:"Stored file is unavailable."},404);}else{if(!env.FILES)return json({error:"Legacy R2 file is unavailable; restore the legacy bucket to access this older file."},503);const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored file is unavailable."},404);content=object.body;}return new Response(content,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",...extraHeaders}});}
 const uid=()=>crypto.randomUUID(), random=n=>crypto.getRandomValues(new Uint8Array(n)), hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const digest=async s=>hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
 const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -138,9 +144,10 @@ if(u.pathname==="/api/public/resources"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,created_at FROM resource_library WHERE status='published' AND review_status='approved' AND visibility='public' ORDER BY category,title_en LIMIT 200").all();return json({resources:rows.results});
 }
 const publicResourceFile=u.pathname.match(/^\/api\/public\/resources\/([^/]+)\/file$/);
-if(publicResourceFile&&req.method==="GET"){
- if(!env.FILES)return json({error:"Secure file storage is unavailable."},503);
- const row=await env.DB.prepare("SELECT storage_key,mime_type,file_size FROM resource_library WHERE id=? AND status='published' AND review_status='approved' AND visibility='public'").bind(publicResourceFile[1]).first();if(!row)return json({error:"Resource not found"},404);
+ if(publicResourceFile&&req.method==="GET"){
+  const row=await env.DB.prepare("SELECT storage_key,storage_backend,mime_type,file_size FROM resource_library WHERE id=? AND status='published' AND review_status='approved' AND visibility='public'").bind(publicResourceFile[1]).first();if(!row)return json({error:"Resource not found"},404);
+  return k23FileResponse(env,row,{"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"public, max-age=300"});
+ }
  const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored resource is unavailable."},404);return new Response(object.body,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff"}});
 }
 if(u.pathname==="/api/admissions/apply"&&req.method==="POST"){
@@ -165,11 +172,12 @@ if(admissionUpload&&req.method==="POST"){
  const form=await req.formData(),applicationNo=decodeURIComponent(admissionUpload[1]).toUpperCase(),code=String(form.get("access_code")||"").trim().toUpperCase(),file=form.get("file"),kind=String(form.get("document_type")||"other");
  if(!code||!file||!["identity","transcript","other"].includes(kind))return json({error:"Application access code, document type and file are required."},400);
  const app=await env.DB.prepare("SELECT id FROM admission_applications WHERE application_no=? AND access_code_hash=?").bind(applicationNo,await digest(code)).first();if(!app)return json({error:"Application not found or access code is incorrect."},404);
- const count=await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(file_size),0) AS bytes FROM admission_documents WHERE application_id=?").bind(app.id).first();if(count.n>=5||count.bytes+file.size>20*1024*1024)return json({error:"Maximum five documents and 20 MB total per application."},413);
+ const count=await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(file_size),0) AS bytes FROM admission_documents WHERE application_id=?").bind(app.id).first();if(count.n>=5||count.bytes+file.size>10*1024*1024)return json({error:"Maximum five documents and 10 MB total per application on free storage."},413);
  let checked;try{checked=await inspectK23Upload(file)}catch(e){return json({error:e.message},400)}
- const id=uid(),now=Math.floor(Date.now()/1000),key="admissions/"+app.id+"/"+id+"."+checked.ext;
- await env.FILES.put(key,checked.bytes,{httpMetadata:{contentType:checked.mime,cacheControl:"private, no-store"},customMetadata:{sha256:checked.hash,review:"pending"}});
- try{await env.DB.prepare("INSERT INTO admission_documents(id,application_id,document_type,storage_key,original_filename,mime_type,file_size,sha256,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,app.id,kind,key,checked.name,checked.mime,checked.bytes.length,checked.hash,"pending",now).run()}catch(e){await env.FILES.delete(key);throw e}
+  if(!await k23StorageCapacity(env,checked.bytes.length))return json({error:"The school's 400 MB free file-storage allowance is full. Export or remove old files before uploading more."},413);
+  const id=uid(),now=Math.floor(Date.now()/1000),key="d1:"+uid();
+  await storeK23File(env,key.slice(3),checked.bytes);
+  try{await env.DB.prepare("INSERT INTO admission_documents(id,application_id,document_type,storage_key,storage_backend,original_filename,mime_type,file_size,sha256,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,app.id,kind,key,"d1",checked.name,checked.mime,checked.bytes.length,checked.hash,"pending",now).run()}catch(e){await deleteK23File(env,key);throw e}
  return json({uploaded:true,document_id:id,review_status:"pending"},201);
 }
 if(u.pathname==="/api/helpdesk/tickets"&&req.method==="POST"){
@@ -225,10 +233,9 @@ const resourceFile=u.pathname.match(/^\/api\/resources\/([^/]+)\/file$/);
 if(resourceFile&&req.method==="GET"){
  const resourceUser=await getUser(req,env);if(!resourceUser)return json({error:"Authentication required"},401);
  if(!env.FILES)return json({error:"Secure file storage is unavailable."},503);
- const row=await env.DB.prepare("SELECT storage_key,mime_type,file_size,visibility,status,review_status FROM resource_library WHERE id=?").bind(resourceFile[1]).first();
+ const row=await env.DB.prepare("SELECT storage_key,storage_backend,mime_type,file_size,visibility,status,review_status FROM resource_library WHERE id=?").bind(resourceFile[1]).first();
  if(!row||row.status!=="published"||row.review_status!=="approved"||(row.visibility==="staff"&&!["admin","teacher"].includes(resourceUser.role))||(row.visibility==="students"&&!["admin","teacher","student"].includes(resourceUser.role)))return json({error:"Resource not found"},404);
- const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored resource is unavailable."},404);
- return new Response(object.body,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  return k23FileResponse(env,row,{"Content-Disposition":"attachment; filename=\"k23-resource\""});
 }
 
 if(u.pathname==="/api/admin/admissions"&&req.method==="GET"&&false)return json({});
@@ -236,7 +243,7 @@ const admissionDocs=u.pathname.match(/^\/api\/admin\/admissions\/([^/]+)\/docume
 if(admissionDocs&&req.method==="GET"){
  if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Admission reviewer access required"},403);
  const application=await env.DB.prepare("SELECT id FROM admission_applications WHERE id=?").bind(admissionDocs[1]).first();if(!application)return json({error:"Application not found"},404);
- if(admissionDocs[2]){if(!env.FILES)return json({error:"Secure document storage is unavailable."},503);const d=await env.DB.prepare("SELECT storage_key,original_filename,mime_type,file_size,review_status FROM admission_documents WHERE id=? AND application_id=?").bind(admissionDocs[2],application.id).first();if(!d)return json({error:"Document not found"},404);const object=await env.FILES.get(d.storage_key);if(!object)return json({error:"Stored document is unavailable."},404);return new Response(object.body,{headers:{"Content-Type":d.mime_type,"Content-Length":String(d.file_size),"Content-Disposition":"attachment; filename=\""+d.original_filename.replace(/[^A-Za-z0-9._-]/g,"_")+"\"","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}})}
+  if(admissionDocs[2]){const d=await env.DB.prepare("SELECT storage_key,storage_backend,original_filename,mime_type,file_size,review_status FROM admission_documents WHERE id=? AND application_id=?").bind(admissionDocs[2],application.id).first();if(!d)return json({error:"Document not found"},404);return k23FileResponse(env,d,{"Content-Disposition":"attachment; filename=\""+d.original_filename.replace(/[^A-Za-z0-9._-]/g,"_")+"\""});}
  const rows=await env.DB.prepare("SELECT id,document_type,original_filename,mime_type,file_size,sha256,review_status,created_at FROM admission_documents WHERE application_id=? ORDER BY created_at").bind(application.id).all();return json({documents:rows.results});
 }
 const admissionDocReview=u.pathname.match(/^\/api\/admin\/admission-documents\/([^/]+)$/);
@@ -264,13 +271,13 @@ if(u.pathname==="/api/admin/resources"&&req.method==="GET"){
 }
 if(u.pathname==="/api/admin/resources"&&req.method==="POST"){
  if(!canManageSchoolNow)return json({error:"School resource management access required"},403);
- if(!env.FILES)return json({error:"Secure document storage is not configured yet."},503);
  const f=await req.formData(),file=f.get("file"),title=String(f.get("title_en")||"").trim(),category=String(f.get("category")||"other"),visibility=String(f.get("visibility")||"public");
  if(title.length<2||title.length>180||!["policy","publication","curriculum","form","report","library","other"].includes(category)||!["public","students","staff"].includes(visibility))return json({error:"Provide a valid title, category and visibility."},400);
  let checked;try{checked=await inspectK23Upload(file)}catch(e){return json({error:e.message},400)}
- const id=uid(),now=Math.floor(Date.now()/1000),key="resources/"+id+"."+checked.ext;
- await env.FILES.put(key,checked.bytes,{httpMetadata:{contentType:checked.mime,cacheControl:"private, no-store"},customMetadata:{sha256:checked.hash,review:"pending"}});
- try{await env.DB.prepare("INSERT INTO resource_library(id,title_en,title_om,title_am,description_en,description_om,description_am,category,storage_key,mime_type,file_size,visibility,status,uploaded_by,created_at,review_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,title,String(f.get("title_om")||"").slice(0,180),String(f.get("title_am")||"").slice(0,180),String(f.get("description_en")||"").slice(0,2000),String(f.get("description_om")||"").slice(0,2000),String(f.get("description_am")||"").slice(0,2000),category,key,checked.mime,checked.bytes.length,visibility,"draft",user.id,now,"pending").run()}catch(e){await env.FILES.delete(key);throw e}
+  if(!await k23StorageCapacity(env,checked.bytes.length))return json({error:"The school's 400 MB free file-storage allowance is full. Export or remove old files before uploading more."},413);
+  const id=uid(),now=Math.floor(Date.now()/1000),key="d1:"+uid();
+  await storeK23File(env,key.slice(3),checked.bytes);
+  try{await env.DB.prepare("INSERT INTO resource_library(id,title_en,title_om,title_am,description_en,description_om,description_am,category,storage_key,storage_backend,mime_type,file_size,visibility,status,uploaded_by,created_at,review_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,title,String(f.get("title_om")||"").slice(0,180),String(f.get("title_am")||"").slice(0,180),String(f.get("description_en")||"").slice(0,2000),String(f.get("description_om")||"").slice(0,2000),String(f.get("description_am")||"").slice(0,2000),category,key,"d1",checked.mime,checked.bytes.length,visibility,"draft",user.id,now,"pending").run()}catch(e){await deleteK23File(env,key);throw e}
  await audit(env,user,"resource_uploaded",id);return json({uploaded:true,id,review_status:"pending",status:"draft"},201);
 }
 const resourceReview=u.pathname.match(/^\/api\/admin\/resources\/([^/]+)$/);
