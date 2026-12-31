@@ -21,3 +21,7 @@ binding = "AI"
 
 [triggers]
 crons = ["* * * * *"]
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "k23-tsm-files"
