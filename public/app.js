@@ -1,3 +1,4 @@
+const $=id=>document.getElementById(id);
 const languageToggle=document.getElementById("languageToggle");
 const menuToggle=document.getElementById("menuToggle");
 const mainNav=document.getElementById("mainNav");
