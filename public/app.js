@@ -63,6 +63,7 @@ async function loadPublicContent(){
    continue;
   }
   const items=Array.isArray(result.value[kind])?result.value[kind]:[];
+  if(kind==="resources"){cachedPublicResources=items;renderPublicResources(items);continue;}
   if(!items.length){
    const empty=kind==="announcements"?labels.announcementsEmpty:kind==="events"?labels.eventsEmpty:labels.resourcesEmpty;
    container.append(publicNode("p",empty,"content-empty"));
