@@ -42,10 +42,32 @@ async function buildK23Pdf(env,report){
 
 const json=(d,s=200,h={})=>new Response(JSON.stringify(d),{status:s,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...h}});
 const K23_FILE_CHUNK_BYTES=48*1024,K23_FILE_STORAGE_LIMIT=400*1024*1024;
-async function storeK23File(env,id,bytes){for(let i=0;i<Math.ceil(bytes.length/K23_FILE_CHUNK_BYTES);i++){const part=bytes.slice(i*K23_FILE_CHUNK_BYTES,Math.min(bytes.length,(i+1)*K23_FILE_CHUNK_BYTES));await env.DB.prepare("INSERT INTO file_storage_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(id,i,part.buffer.slice(part.byteOffset,part.byteOffset+part.byteLength)).run();}return "d1:"+id;}
-async function readK23File(env,key){if(!String(key||"").startsWith("d1:"))return null;const rows=await env.DB.prepare("SELECT chunk_data FROM file_storage_chunks WHERE file_id=? ORDER BY chunk_index").bind(key.slice(3)).all();if(!rows.results.length)return null;const parts=rows.results.map(x=>new Uint8Array(x.chunk_data)),total=parts.reduce((n,x)=>n+x.length,0),out=new Uint8Array(total);let offset=0;for(const part of parts){out.set(part,offset);offset+=part.length;}return out;}
-async function deleteK23File(env,key){if(String(key||"").startsWith("d1:"))await env.DB.prepare("DELETE FROM file_storage_chunks WHERE file_id=?").bind(key.slice(3)).run();else if(env.FILES)await env.FILES.delete(key);}
-async function k23StorageCapacity(env,size){const row=await env.DB.prepare("SELECT (SELECT COALESCE(SUM(file_size),0) FROM resource_library)+(SELECT COALESCE(SUM(file_size),0) FROM admission_documents) AS bytes").first();return Number(row?.bytes||0)+size<=K23_FILE_STORAGE_LIMIT;}
+async function reserveK23File(env,id,size,now){
+ const result=await env.DB.prepare("INSERT INTO file_storage_objects(file_id,file_size,created_at) SELECT ?,?,? WHERE COALESCE((SELECT SUM(file_size) FROM file_storage_objects),0)+? <= ?").bind(id,size,now,size,K23_FILE_STORAGE_LIMIT).run();
+ return Number(result.meta?.changes||0)===1;
+}
+async function storeK23File(env,id,bytes){
+ const statements=[];
+ for(let i=0;i<Math.ceil(bytes.length/K23_FILE_CHUNK_BYTES);i++){
+  const part=bytes.slice(i*K23_FILE_CHUNK_BYTES,Math.min(bytes.length,(i+1)*K23_FILE_CHUNK_BYTES));
+  statements.push(env.DB.prepare("INSERT INTO file_storage_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(id,i,part.buffer.slice(part.byteOffset,part.byteOffset+part.byteLength)));
+ }
+ if(statements.length)await env.DB.batch(statements);
+ return "d1:"+id;
+}
+async function readK23File(env,key){
+ if(!String(key||"").startsWith("d1:"))return null;
+ const rows=await env.DB.prepare("SELECT chunk_data FROM file_storage_chunks WHERE file_id=? ORDER BY chunk_index").bind(key.slice(3)).all();
+ if(!rows.results.length)return null;
+ const parts=rows.results.map(x=>new Uint8Array(x.chunk_data)),total=parts.reduce((n,x)=>n+x.length,0),out=new Uint8Array(total);
+ let offset=0;for(const part of parts){out.set(part,offset);offset+=part.length;}return out;
+}
+async function deleteK23File(env,key){
+ if(String(key||"").startsWith("d1:")){
+  const id=key.slice(3);
+  await env.DB.batch([env.DB.prepare("DELETE FROM file_storage_chunks WHERE file_id=?").bind(id),env.DB.prepare("DELETE FROM file_storage_objects WHERE file_id=?").bind(id)]);
+ }else if(env.FILES)await env.FILES.delete(key);
+}
 async function k23FileResponse(env,row,extraHeaders={}){let content;if(row.storage_backend==="d1"){content=await readK23File(env,row.storage_key);if(!content)return json({error:"Stored file is unavailable."},404);}else{if(!env.FILES)return json({error:"Legacy R2 file is unavailable; restore the legacy bucket to access this older file."},503);const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored file is unavailable."},404);content=object.body;}return new Response(content,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",...extraHeaders}});}
 const uid=()=>crypto.randomUUID(), random=n=>crypto.getRandomValues(new Uint8Array(n)), hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const digest=async s=>hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
@@ -171,10 +193,12 @@ if(admissionUpload&&req.method==="POST"){
  const app=await env.DB.prepare("SELECT id FROM admission_applications WHERE application_no=? AND access_code_hash=?").bind(applicationNo,await digest(code)).first();if(!app)return json({error:"Application not found or access code is incorrect."},404);
  const count=await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(file_size),0) AS bytes FROM admission_documents WHERE application_id=?").bind(app.id).first();if(count.n>=5||count.bytes+file.size>10*1024*1024)return json({error:"Maximum five documents and 10 MB total per application on free storage."},413);
  let checked;try{checked=await inspectK23Upload(file)}catch(e){return json({error:e.message},400)}
-  if(!await k23StorageCapacity(env,checked.bytes.length))return json({error:"The school's 400 MB free file-storage allowance is full. Export or remove old files before uploading more."},413);
-  const id=uid(),now=Math.floor(Date.now()/1000),key="d1:"+uid();
-  await storeK23File(env,key.slice(3),checked.bytes);
-  try{await env.DB.prepare("INSERT INTO admission_documents(id,application_id,document_type,storage_key,storage_backend,original_filename,mime_type,file_size,sha256,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,app.id,kind,key,"d1",checked.name,checked.mime,checked.bytes.length,checked.hash,"pending",now).run()}catch(e){await deleteK23File(env,key);throw e}
+  const id=uid(),now=Math.floor(Date.now()/1000),key="d1:"+id;
+  if(!await reserveK23File(env,id,checked.bytes.length,now))return json({error:"The school's 400 MB free file-storage allowance is full. Export or remove old files before uploading more."},413);
+  try{
+   await storeK23File(env,id,checked.bytes);
+   await env.DB.prepare("INSERT INTO admission_documents(id,application_id,document_type,storage_key,storage_backend,original_filename,mime_type,file_size,sha256,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,app.id,kind,key,"d1",checked.name,checked.mime,checked.bytes.length,checked.hash,"pending",now).run();
+  }catch(e){await deleteK23File(env,key);throw e}
  return json({uploaded:true,document_id:id,review_status:"pending"},201);
 }
 if(u.pathname==="/api/helpdesk/tickets"&&req.method==="POST"){
@@ -270,10 +294,12 @@ if(u.pathname==="/api/admin/resources"&&req.method==="POST"){
  const f=await req.formData(),file=f.get("file"),title=String(f.get("title_en")||"").trim(),category=String(f.get("category")||"other"),visibility=String(f.get("visibility")||"public");
  if(title.length<2||title.length>180||!["policy","publication","curriculum","form","report","library","other"].includes(category)||!["public","students","staff"].includes(visibility))return json({error:"Provide a valid title, category and visibility."},400);
  let checked;try{checked=await inspectK23Upload(file)}catch(e){return json({error:e.message},400)}
-  if(!await k23StorageCapacity(env,checked.bytes.length))return json({error:"The school's 400 MB free file-storage allowance is full. Export or remove old files before uploading more."},413);
-  const id=uid(),now=Math.floor(Date.now()/1000),key="d1:"+uid();
-  await storeK23File(env,key.slice(3),checked.bytes);
-  try{await env.DB.prepare("INSERT INTO resource_library(id,title_en,title_om,title_am,description_en,description_om,description_am,category,storage_key,storage_backend,mime_type,file_size,visibility,status,uploaded_by,created_at,review_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,title,String(f.get("title_om")||"").slice(0,180),String(f.get("title_am")||"").slice(0,180),String(f.get("description_en")||"").slice(0,2000),String(f.get("description_om")||"").slice(0,2000),String(f.get("description_am")||"").slice(0,2000),category,key,"d1",checked.mime,checked.bytes.length,visibility,"draft",user.id,now,"pending").run()}catch(e){await deleteK23File(env,key);throw e}
+  const id=uid(),now=Math.floor(Date.now()/1000),key="d1:"+id;
+  if(!await reserveK23File(env,id,checked.bytes.length,now))return json({error:"The school's 400 MB free file-storage allowance is full. Export or remove old files before uploading more."},413);
+  try{
+   await storeK23File(env,id,checked.bytes);
+   await env.DB.prepare("INSERT INTO resource_library(id,title_en,title_om,title_am,description_en,description_om,description_am,category,storage_key,storage_backend,mime_type,file_size,visibility,status,uploaded_by,created_at,review_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,title,String(f.get("title_om")||"").slice(0,180),String(f.get("title_am")||"").slice(0,180),String(f.get("description_en")||"").slice(0,2000),String(f.get("description_om")||"").slice(0,2000),String(f.get("description_am")||"").slice(0,2000),category,key,"d1",checked.mime,checked.bytes.length,visibility,"draft",user.id,now,"pending").run();
+  }catch(e){await deleteK23File(env,key);throw e}
  await audit(env,user,"resource_uploaded",id);return json({uploaded:true,id,review_status:"pending",status:"draft"},201);
 }
 const resourceReview=u.pathname.match(/^\/api\/admin\/resources\/([^/]+)$/);
