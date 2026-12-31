@@ -48,7 +48,7 @@ jobs:
           created="$(curl --fail-with-body --silent --show-error -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "{\"name\":\"$restore_name\"}" "$api")"
           restore_id="$(printf '%s' "$created" | jq -er '.result.uuid')"
           cleanup() {
-            curl --silent --show-error -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$restore_id" >/dev/null || true
+            curl --fail-with-body --silent --show-error -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$restore_id" >/dev/null || true
           }
           trap cleanup EXIT
           export STAGING_DB_ID="$staging_id" RESTORE_DB_ID="$restore_id" RESTORE_DB_NAME="$restore_name"
@@ -72,15 +72,22 @@ jobs:
           test -s ./k23-staging-backup.sql
           sha256sum ./k23-staging-backup.sql > ./k23-staging-backup.sha256
           npx --yes wrangler@4 d1 execute "$restore_name" --remote --file=./k23-staging-backup.sql --config=wrangler.restore-drill.toml
-          npx --yes wrangler@4 d1 execute "$restore_name" --remote --command="SELECT name FROM sqlite_master WHERE type='table' ORDER BY name LIMIT 10;" --config=wrangler.restore-drill.toml
-          echo "Staging export and disposable restore completed. The temporary D1 is deleted by the cleanup trap."
-      - name: Retain backup evidence
+          integrity="$(npx --yes wrangler@4 d1 execute "$restore_name" --remote --command="SELECT CASE WHEN (SELECT integrity_check FROM pragma_integrity_check)='ok' THEN 'PASS' ELSE 'FAIL' END AS result;" --config=wrangler.restore-drill.toml)"
+          printf '%s\n' "$integrity" | grep -q "PASS"
+          foreign_keys="$(npx --yes wrangler@4 d1 execute "$restore_name" --remote --command="SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS result FROM pragma_foreign_key_check;" --config=wrangler.restore-drill.toml)"
+          printf '%s\n' "$foreign_keys" | grep -q "PASS"
+          schema="$(npx --yes wrangler@4 d1 execute "$restore_name" --remote --command="SELECT CASE WHEN COUNT(*)>=10 THEN 'PASS' ELSE 'FAIL' END AS result FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';" --config=wrangler.restore-drill.toml)"
+          printf '%s\n' "$schema" | grep -q "PASS"
+          printf '%s\n' "restore=PASS" "integrity_check=PASS" "foreign_key_check=PASS" "schema_check=PASS" > ./k23-restore-drill-summary.txt
+          rm -f ./k23-staging-backup.sql
+          echo "Staging restore integrity checks passed. Temporary D1 is deleted by the cleanup trap; raw SQL backup is not retained as an artifact."
+      - name: Retain non-sensitive verification evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: k23-staging-restore-drill-${{ github.run_id }}
           path: |
-            k23-staging-backup.sql
             k23-staging-backup.sha256
+            k23-restore-drill-summary.txt
           retention-days: 14
           if-no-files-found: ignore
