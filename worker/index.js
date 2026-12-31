@@ -418,6 +418,11 @@ if(guardianLink&&req.method==="POST"){
  try{await env.DB.prepare("INSERT INTO student_guardians(id,student_id,guardian_id,relationship,can_view_attendance,can_view_results,consent_verified_at,linked_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid(),student.id,guardian.id,["mother","father","guardian","other"].includes(b.relationship)?b.relationship:"guardian",b.can_view_attendance===false?0:1,b.can_view_results===false?0:1,Math.floor(Date.now()/1000),user.id,Math.floor(Date.now()/1000)).run()}catch{return json({error:"This guardian is already linked to the student, or the link is invalid."},409)}
  await audit(env,user,"guardian_additional_student_linked",guardian.id);return json({linked:true},201);
 }
+if(u.pathname==="/api/admin/helpdesk/staff"&&req.method==="GET"){
+ if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Helpdesk staff access required"},403);
+ const staff=await env.DB.prepare("SELECT id,username,full_name,role FROM users WHERE active=1 AND role IN ('admin','teacher') ORDER BY full_name LIMIT 300").all();
+ return json({staff:staff.results});
+}
 if(u.pathname==="/api/admin/helpdesk/tickets"&&req.method==="GET"){
  if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Helpdesk staff access required"},403);
  const rows=await env.DB.prepare("SELECT t.*,COUNT(m.id) message_count FROM support_tickets t LEFT JOIN support_ticket_messages m ON m.ticket_id=t.id GROUP BY t.id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,t.updated_at DESC LIMIT 300").all();return json({tickets:rows.results});
