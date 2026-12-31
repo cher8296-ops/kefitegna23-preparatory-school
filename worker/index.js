@@ -69,6 +69,80 @@ if(u.pathname==="/api/health"&&req.method==="GET")return json({status:"ok",servi
 if(u.pathname==="/api/setup/admin"&&req.method==="POST"){const b=await body(req);if(!env.BOOTSTRAP_KEY||b?.bootstrap_key!==env.BOOTSTRAP_KEY)return json({error:"Invalid setup authorization"},403);const n=await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").first();if(n.n)return json({error:"Initial administrator already exists"},409);if(!b.username||!b.full_name||!b.password||b.password.length<12)return json({error:"Username, full name and password (12+ characters) required"},400);const id=uid();await env.DB.prepare("INSERT INTO users(id,username,full_name,email,role,password_hash) VALUES(?,?,?,?,'admin',?)").bind(id,b.username,b.full_name,b.email||null,await pwHash(b.password)).run();await audit(env,{id},"initial_admin_created",id);return json({created:true},201)}
 if(u.pathname==="/api/auth/login"&&req.method==="POST"){const b=await body(req);if(!b?.username||!b?.password||String(b.username).length>120||String(b.password).length>256)return json({error:"Valid username and password required"},400);const loginKey=await digest(String(b.username).trim().toLowerCase());const now=Math.floor(Date.now()/1000);const lock=await env.DB.prepare("SELECT failed_count,blocked_until,window_started FROM login_attempts WHERE login_key=?").bind(loginKey).first();if(lock?.blocked_until>now)return json({error:"Too many sign-in attempts. Try again in 15 minutes."},429,{"Retry-After":String(lock.blocked_until-now)});const x=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(String(b.username).trim()).first();if(!x||!await pwCheck(String(b.password),x.password_hash)){await env.DB.prepare("INSERT INTO login_attempts(login_key,failed_count,window_started,blocked_until) VALUES(?,1,?,0) ON CONFLICT(login_key) DO UPDATE SET failed_count=CASE WHEN login_attempts.window_started<? THEN 1 ELSE login_attempts.failed_count+1 END,window_started=CASE WHEN login_attempts.window_started<? THEN ? ELSE login_attempts.window_started END,blocked_until=CASE WHEN (CASE WHEN login_attempts.window_started<? THEN 1 ELSE login_attempts.failed_count+1 END)>=5 THEN ? ELSE login_attempts.blocked_until END").bind(loginKey,now,now-900,now-900,now,now-900,now+900).run();return json({error:"Invalid username or password"},401)}await env.DB.prepare("DELETE FROM login_attempts WHERE login_key=?").bind(loginKey).run();const t=b64(random(32)),days=Math.min(7,Math.max(1,Number(env.SESSION_DAYS)||1));await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(t),x.id,Math.floor(Date.now()/1000)+days*86400).run();await audit(env,x,"login",x.id);const {password_hash,...user}=x;return json({user},200,{"Set-Cookie":setCookie(t,days*86400)})}
 if(u.pathname==="/api/auth/logout"&&req.method==="POST"){const t=cookie(req);if(t)await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await digest(t)).run();return json({ok:true},200,{"Set-Cookie":setCookie("",0)})}
+
+/* Public admissions, school CMS, helpdesk and guardian services. */
+const publicRateLimit=async(key,limit=8,windowSeconds=3600)=>{
+ const now=Math.floor(Date.now()/1000),windowStart=Math.floor(now/windowSeconds)*windowSeconds;
+ const row=await env.DB.prepare("SELECT request_count FROM public_rate_limits WHERE bucket_key=? AND window_start=?").bind(key,windowStart).first();
+ if((row?.request_count||0)>=limit)return false;
+ await env.DB.prepare("INSERT INTO public_rate_limits(bucket_key,window_start,request_count) VALUES(?,?,1) ON CONFLICT(bucket_key,window_start) DO UPDATE SET request_count=request_count+1").bind(key,windowStart).run();
+ await env.DB.prepare("DELETE FROM public_rate_limits WHERE window_start<?").bind(now-86400).run();
+ return true;
+};
+const requestBucket=async(prefix)=>digest(prefix+":"+(req.headers.get("CF-Connecting-IP")||"unknown"));
+const ticketCode=()=>hex(random(16)).toUpperCase();
+const guardianCookie=(req)=>(req.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("k23_guardian="))?.slice(13)||"";
+const getGuardian=async()=>{const token=guardianCookie(req);if(!token)return null;const s=await env.DB.prepare("SELECT guardian_id FROM guardian_sessions WHERE token_hash=? AND expires_at>?").bind(await digest(token),Math.floor(Date.now()/1000)).first();if(!s)return null;return env.DB.prepare("SELECT id,username,full_name,phone,email FROM guardian_accounts WHERE id=? AND active=1").bind(s.guardian_id).first()};
+if(u.pathname==="/api/public/announcements"&&req.method==="GET"){
+ const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,body_en,body_om,body_am,category,starts_at,ends_at,published_at FROM public_announcements WHERE status='published' AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>=?) ORDER BY priority DESC,published_at DESC LIMIT 50").bind(Math.floor(Date.now()/1000),Math.floor(Date.now()/1000)).all();return json({announcements:rows.results});
+}
+if(u.pathname==="/api/public/events"&&req.method==="GET"){
+ const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,venue,starts_at,ends_at FROM school_events WHERE status='published' AND ends_at>=? ORDER BY starts_at LIMIT 100").bind(Math.floor(Date.now()/1000)).all();return json({events:rows.results});
+}
+if(u.pathname==="/api/public/resources"&&req.method==="GET"){
+ const visibility=u.searchParams.get("visibility")==="students"?"students":"public";
+ const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,created_at FROM resource_library WHERE status='published' AND visibility=? ORDER BY category,title_en LIMIT 200").bind(visibility).all();return json({resources:rows.results});
+}
+if(u.pathname==="/api/admissions/apply"&&req.method==="POST"){
+ const bucket=await requestBucket("admission");if(!await publicRateLimit(bucket,5,86400))return json({error:"Daily application limit reached. Contact the school office for help."},429);
+ const b=await body(req),name=String(b?.applicant_name||"").trim(),phone=String(b?.applicant_phone||"").trim(),guardian=String(b?.guardian_name||"").trim(),guardianPhone=String(b?.guardian_phone||"").trim(),grade=String(b?.applied_grade||""),stream=String(b?.stream||"");
+ if(!b||name.length<2||name.length>180||phone.length<7||phone.length>30||guardian.length<2||guardian.length>180||guardianPhone.length<7||guardianPhone.length>30||!["11","12"].includes(grade)||!["natural_science","social_science"].includes(stream)||b.consent!==true)return json({error:"Complete all required fields and confirm the privacy notice."},400);
+ const code=ticketCode(),id=uid(),now=Math.floor(Date.now()/1000),applicationNo="K23-"+new Date().getFullYear()+"-"+hex(random(5)).toUpperCase();
+ const manifest=Array.isArray(b.documents)?b.documents.slice(0,8).map(x=>({name:String(x?.name||"").slice(0,120),type:String(x?.type||"").slice(0,80),size:Number.isInteger(x?.size)?Math.min(x.size,20971520):0})).filter(x=>x.name&&x.size>0):[];
+ await env.DB.prepare("INSERT INTO admission_applications(id,application_no,access_code_hash,applicant_name,date_of_birth,applicant_phone,applicant_email,applied_grade,stream,previous_school,guardian_name,guardian_phone,guardian_email,document_manifest_json,consent_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,applicationNo,await digest(code),name,String(b.date_of_birth||"").slice(0,10)||null,phone,String(b.applicant_email||"").slice(0,180)||null,grade,stream,String(b.previous_school||"").slice(0,180),guardian,guardianPhone,String(b.guardian_email||"").slice(0,180)||null,JSON.stringify(manifest),now,now,now).run();
+ return json({submitted:true,application_no:applicationNo,access_code:code,message:"Save this application number and access code. The access code is shown once."},201);
+}
+if(u.pathname==="/api/admissions/status"&&req.method==="POST"){
+ const bucket=await requestBucket("admission-status");if(!await publicRateLimit(bucket,10,3600))return json({error:"Too many status lookups. Try again later."},429);
+ const b=await body(req);if(!b?.application_no||!b?.access_code)return json({error:"Application number and access code are required."},400);
+ const row=await env.DB.prepare("SELECT application_no,applicant_name,applied_grade,stream,status,reviewer_note,created_at,updated_at FROM admission_applications WHERE application_no=? AND access_code_hash=?").bind(String(b.application_no).trim().toUpperCase(),await digest(String(b.access_code).trim().toUpperCase())).first();
+ if(!row)return json({error:"Application not found or access code is incorrect."},404);return json({application:row});
+}
+if(u.pathname==="/api/helpdesk/tickets"&&req.method==="POST"){
+ const bucket=await requestBucket("helpdesk");if(!await publicRateLimit(bucket,6,3600))return json({error:"Too many ticket requests. Try again later."},429);
+ const b=await body(req),name=String(b?.requester_name||"").trim(),subject=String(b?.subject||"").trim(),message=String(b?.message||"").trim(),category=String(b?.category||"other");
+ if(name.length<2||name.length>180||subject.length<4||subject.length>180||message.length<1||message.length>5000||!["admissions","student_portal","exam","academic","technical","other"].includes(category))return json({error:"Provide a valid name, category, subject and message."},400);
+ const code=ticketCode(),id=uid(),now=Math.floor(Date.now()/1000),ticketNo="K23-H"+hex(random(5)).toUpperCase();
+ await env.DB.prepare("INSERT INTO support_tickets(id,ticket_no,tracking_hash,requester_name,requester_email,requester_phone,category,subject,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,ticketNo,await digest(code),name,String(b.requester_email||"").slice(0,180)||null,String(b.requester_phone||"").slice(0,30)||null,category,subject,now,now).run();
+ await env.DB.prepare("INSERT INTO support_ticket_messages(id,ticket_id,author_name,is_staff,message,created_at) VALUES(?,?,?,0,?,?)").bind(uid(),id,name,message,now).run();
+ return json({created:true,ticket_no:ticketNo,tracking_code:code,message:"Save the tracking code. It is shown only once."},201);
+}
+if(u.pathname==="/api/helpdesk/track"&&req.method==="POST"){
+ const b=await body(req);if(!b?.ticket_no||!b?.tracking_code)return json({error:"Ticket number and tracking code are required."},400);
+ const row=await env.DB.prepare("SELECT id,ticket_no,requester_name,category,subject,status,priority,created_at,updated_at FROM support_tickets WHERE ticket_no=? AND tracking_hash=?").bind(String(b.ticket_no).trim().toUpperCase(),await digest(String(b.tracking_code).trim().toUpperCase())).first();
+ if(!row)return json({error:"Ticket not found or tracking code is incorrect."},404);
+ const messages=await env.DB.prepare("SELECT author_name,is_staff,message,created_at FROM support_ticket_messages WHERE ticket_id=? AND is_staff=1 ORDER BY created_at").bind(row.id).all();return json({ticket:row,messages:messages.results});
+}
+if(u.pathname==="/api/guardian/login"&&req.method==="POST"){
+ const b=await body(req);if(!b?.username||!b?.password)return json({error:"Username and password are required."},400);
+ const g=await env.DB.prepare("SELECT * FROM guardian_accounts WHERE username=? AND active=1").bind(String(b.username).trim()).first();if(!g||!await pwCheck(String(b.password),g.password_hash))return json({error:"Invalid guardian credentials."},401);
+ const token=b64(random(32)),now=Math.floor(Date.now()/1000);await env.DB.prepare("INSERT INTO guardian_sessions(token_hash,guardian_id,expires_at,created_at) VALUES(?,?,?,?)").bind(await digest(token),g.id,now+43200,now).run();await env.DB.prepare("UPDATE guardian_accounts SET last_login_at=? WHERE id=?").bind(now,g.id).run();
+ return json({guardian:{id:g.id,username:g.username,full_name:g.full_name}},200,{"Set-Cookie":"k23_guardian="+token+"; Path=/api/guardian; HttpOnly; Secure; SameSite=Lax; Max-Age=43200"});
+}
+if(u.pathname.startsWith("/api/guardian/")){
+ const guardian=await getGuardian();
+ if(u.pathname==="/api/guardian/logout"&&req.method==="POST"){const token=guardianCookie(req);if(token)await env.DB.prepare("DELETE FROM guardian_sessions WHERE token_hash=?").bind(await digest(token)).run();return json({ok:true},200,{"Set-Cookie":"k23_guardian=; Path=/api/guardian; HttpOnly; Secure; SameSite=Lax; Max-Age=0"});}
+ if(!guardian)return json({error:"Guardian sign-in required"},401);
+ if(u.pathname==="/api/guardian/me"&&req.method==="GET")return json({guardian});
+ if(u.pathname==="/api/guardian/wards"&&req.method==="GET"){const rows=await env.DB.prepare("SELECT u.id,u.full_name,u.username student_id,u.grade,u.section,sg.relationship,sg.can_view_attendance,sg.can_view_results FROM student_guardians sg JOIN users u ON u.id=sg.student_id WHERE sg.guardian_id=? AND u.active=1 ORDER BY u.full_name").bind(guardian.id).all();return json({wards:rows.results});}
+ const wardRoute=u.pathname.match(/^\/api\/guardian\/wards\/([^/]+)\/(attendance|results)$/);
+ if(wardRoute&&req.method==="GET"){const link=await env.DB.prepare("SELECT can_view_attendance,can_view_results FROM student_guardians WHERE guardian_id=? AND student_id=?").bind(guardian.id,wardRoute[1]).first();if(!link)return json({error:"Ward access not found"},404);
+  if(wardRoute[2]==="attendance"){if(!link.can_view_attendance)return json({error:"Attendance access has not been consented"},403);const rows=await env.DB.prepare("SELECT attendance_date,status,note FROM school_attendance WHERE student_id=? ORDER BY attendance_date DESC LIMIT 120").bind(wardRoute[1]).all();return json({records:rows.results});}
+  if(!link.can_view_results)return json({error:"Results access has not been consented"},403);
+  const rows=await env.DB.prepare("SELECT e.title,e.subject,a.status,CASE WHEN a.status='graded' AND e.results_release_mode='immediate_objective' THEN a.score ELSE NULL END score,a.max_score,a.submitted_at FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.student_id=? AND a.status IN ('graded','submitted') ORDER BY a.submitted_at DESC LIMIT 100").bind(wardRoute[1]).all();return json({records:rows.results});
+ }
+ return json({error:"Guardian endpoint not found"},404);
+}
 const user=await getUser(req,env);if(u.pathname==="/api/auth/me"&&req.method==="GET")return user?json({user}):json({error:"Authentication required"},401);if(!user)return json({error:"Authentication required"},401);
 if(u.pathname==="/api/admin/role-assignments"&&req.method==="GET"){
  if(user.role!=="admin")return json({error:"System administrator access required"},403);
