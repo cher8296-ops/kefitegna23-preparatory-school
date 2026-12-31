@@ -66,9 +66,11 @@ assert.match(guardian, /results/);
 assert.match(portal, /schoolServicesAdmin/);
 assert.match(portal, /guardianCreateForm/);
 
-const faq = html.match(/<section class="section" id="faq"[\\s\\S]*?<\\/section>/)?.[0] || "";
+const faqStart = html.indexOf('<section class="section" id="faq"');
+const faqEnd = html.indexOf("</section>", faqStart);
+const faq = faqStart >= 0 && faqEnd >= 0 ? html.slice(faqStart, faqEnd + "</section>".length) : "";
 assert.ok(faq, "Public website must include a dedicated help and FAQ section");
-assert.match(nav, /href="#faq"/, "Main navigation must link to Help and FAQ");
-assert.match(faq, /<details>[\\s\\S]*?<summary/, "FAQ answers must use native accessible disclosure controls");
+assert.ok(nav.includes('href="#faq"'), "Main navigation must link to Help and FAQ");
+assert.ok(faq.includes("<details>") && faq.includes("<summary"), "FAQ answers must use native accessible disclosure controls");
 for (const phrase of ["How do I apply for admission?","How can I check my admission status?","What if I cannot sign in?","How do parents and guardians view student information?"]) assert.ok(faq.includes(phrase), "Missing public help topic: "+phrase);
-for (const language of ["data-en=","data-om=","data-am="]) assert.ok((faq.match(new RegExp(language.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\$&"),"g"))||[]).length>=8,"FAQ must be trilingual");
+for (const language of ["data-en=","data-om=","data-am="]) assert.ok(faq.split(language).length - 1 >= 8, "FAQ must be trilingual");
