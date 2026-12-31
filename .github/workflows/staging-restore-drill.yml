@@ -51,6 +51,7 @@ jobs:
             curl --silent --show-error -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$restore_id" >/dev/null || true
           }
           trap cleanup EXIT
+          export STAGING_DB_ID="$staging_id" RESTORE_DB_ID="$restore_id" RESTORE_DB_NAME="$restore_name"
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           const src = fs.readFileSync("wrangler.toml", "utf8");
@@ -67,7 +68,6 @@ jobs:
             .replace(`database_id = "${staging}"`, `database_id = "${target}"`);
           fs.writeFileSync("wrangler.restore-drill.toml", restoreConfig);
           NODE
-          export STAGING_DB_ID="$staging_id" RESTORE_DB_ID="$restore_id" RESTORE_DB_NAME="$restore_name"
           npx --yes wrangler@4 d1 export k23-tsm-staging --remote --output=./k23-staging-backup.sql --config=wrangler.staging-drill.toml
           test -s ./k23-staging-backup.sql
           sha256sum ./k23-staging-backup.sql > ./k23-staging-backup.sha256
