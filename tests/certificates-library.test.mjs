@@ -21,7 +21,7 @@ assert.match(worker,/Only registrar-approved requests can be issued/);
 assert.match(worker,/certificateReview=u\.pathname\.match/);
 assert.match(worker,/certificateIssue=u\.pathname\.match/);
 assert.match(worker,/certificateRevoke=u\.pathname\.match/);
-assert.match(worker,/certificate_verify/);
+assert.match(worker,/api\/certificates\/verify/);
 assert.match(worker,/verification_code/);
 assert.match(worker,/certificate_revoked/);
 assert.match(html,/id="certificates"/);
