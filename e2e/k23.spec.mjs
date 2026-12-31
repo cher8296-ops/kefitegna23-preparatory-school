@@ -10,6 +10,13 @@ test("public pages, responsive navigation, language controls and accessibility",
  await page.getByRole("button",{name:/Afaan Oromoo|language/i}).click().catch(()=>{});
  await page.setViewportSize({width:390,height:844});
  await expect(page.locator("body")).toBeVisible();
+ const menu=page.locator("#menuToggle");
+ await expect(menu).toBeVisible();
+ await menu.click();
+ await expect(menu).toHaveAttribute("aria-expanded","true");
+ await expect(page.locator("#mainNav")).toHaveClass(/open/);
+ await menu.click();
+ await expect(menu).toHaveAttribute("aria-expanded","false");
  const results=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
  expect(results.violations).toEqual([]);
 });
@@ -29,4 +36,18 @@ test("authenticated admin workflow smoke test",async({page})=>{
  await page.locator("#admissionLoad").click();await expect(page.locator("#admissionList")).not.toContainText("Authentication required");
  await page.locator("#announcementLoad").click();
  await page.locator("#helpdeskLoad").click();
+});
+
+test("public admissions and helpdesk forms expose required controls",async({page})=>{
+ await page.goto("/");
+ for(const id of ["#publicAdmissionForm","#admissionStatusForm","#publicHelpdeskForm","#publicTicketTrackForm"]){
+  const form=page.locator(id);await expect(form).toBeVisible();await expect(form.locator("button[type=submit],button:not([type])")).toHaveCount(1);
+ }
+ await expect(page.locator("#admissionDocuments")).toBeVisible();
+});
+test("sensitive admin endpoints reject anonymous requests",async({request})=>{
+ for(const path of ["/api/admin/admissions","/api/admin/resources","/api/admin/announcements","/api/admin/reports/pdf","/api/guardian/wards"]){
+  const response=await request.get(path);
+  expect([401,403,404,405]).toContain(response.status());
+ }
 });
