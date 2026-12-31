@@ -73,11 +73,9 @@ if(u.pathname==="/api/auth/logout"&&req.method==="POST"){const t=cookie(req);if(
 /* Public admissions, school CMS, helpdesk and guardian services. */
 const publicRateLimit=async(key,limit=8,windowSeconds=3600)=>{
  const now=Math.floor(Date.now()/1000),windowStart=Math.floor(now/windowSeconds)*windowSeconds;
- const row=await env.DB.prepare("SELECT request_count FROM public_rate_limits WHERE bucket_key=? AND window_start=?").bind(key,windowStart).first();
- if((row?.request_count||0)>=limit)return false;
- await env.DB.prepare("INSERT INTO public_rate_limits(bucket_key,window_start,request_count) VALUES(?,?,1) ON CONFLICT(bucket_key,window_start) DO UPDATE SET request_count=request_count+1").bind(key,windowStart).run();
+ const row=await env.DB.prepare("INSERT INTO public_rate_limits(bucket_key,window_start,request_count) VALUES(?,?,1) ON CONFLICT(bucket_key,window_start) DO UPDATE SET request_count=request_count+1 WHERE request_count<? RETURNING request_count").bind(key,windowStart,limit).first();
  await env.DB.prepare("DELETE FROM public_rate_limits WHERE window_start<?").bind(now-86400).run();
- return true;
+ return !!row;
 };
 const requestBucket=async(prefix)=>digest(prefix+":"+(req.headers.get("CF-Connecting-IP")||"unknown"));
 const ticketCode=()=>hex(random(16)).toUpperCase();
@@ -89,9 +87,13 @@ if(u.pathname==="/api/public/announcements"&&req.method==="GET"){
 if(u.pathname==="/api/public/events"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,venue,starts_at,ends_at FROM school_events WHERE status='published' AND ends_at>=? ORDER BY starts_at LIMIT 100").bind(Math.floor(Date.now()/1000)).all();return json({events:rows.results});
 }
+if(u.pathname==="/api/resources"&&req.method==="GET"){
+ const resourceUser=await getUser(req,env);if(!resourceUser)return json({error:"Authentication required"},401);
+ const rows=resourceUser.role==="admin"||resourceUser.role==="teacher"?await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND visibility IN ('public','students','staff') ORDER BY category,title_en LIMIT 200").all():await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND visibility IN ('public','students') ORDER BY category,title_en LIMIT 200").all();
+ return json({resources:rows.results});
+}
 if(u.pathname==="/api/public/resources"&&req.method==="GET"){
- const visibility=u.searchParams.get("visibility")==="students"?"students":"public";
- const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,created_at FROM resource_library WHERE status='published' AND visibility=? ORDER BY category,title_en LIMIT 200").bind(visibility).all();return json({resources:rows.results});
+ const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,created_at FROM resource_library WHERE status='published' AND visibility='public' ORDER BY category,title_en LIMIT 200").all();return json({resources:rows.results});
 }
 if(u.pathname==="/api/admissions/apply"&&req.method==="POST"){
  const bucket=await requestBucket("admission");if(!await publicRateLimit(bucket,5,86400))return json({error:"Daily application limit reached. Contact the school office for help."},429);
