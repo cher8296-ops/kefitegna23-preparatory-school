@@ -30,3 +30,38 @@ assert.match(app, /document\.documentElement\.lang=language/, "Language switcher
 assert.match(html, /data-label-en="Open navigation"[\s\S]*?data-label-om=[\s\S]*?data-label-am=/, "Mobile navigation accessible label must be trilingual");
 assert.match(html, /<strong><span data-en="Every learner\."/ , "Translated hero motto must preserve its nested line break markup");
 assert.match(app, /data-label-en\]\[data-label-om\]\[data-label-am/, "Language switcher must update accessible labels");
+
+const worker = readFileSync("worker/index.js", "utf8");
+const portal = readFileSync("public/portal.html", "utf8");
+const guardian = readFileSync("public/guardian.html", "utf8");
+const migration = readFileSync("migrations/0014_public_admissions_cms_guardians_helpdesk.sql", "utf8");
+for (const route of [
+  "/api/admissions/apply", "/api/admissions/status", "/api/admin/admissions",
+  "/api/public/announcements", "/api/public/events", "/api/public/resources",
+  "/api/admin/announcements", "/api/admin/events", "/api/admin/guardians",
+  "/api/guardian/login", "/api/guardian/wards", "/api/helpdesk/tickets",
+  "/api/helpdesk/track", "/api/admin/helpdesk/tickets"
+]) assert.ok(worker.includes(route), "Missing public/family workflow route: " + route);
+for (const table of [
+  "admission_applications", "public_announcements", "school_events",
+  "resource_library", "guardian_accounts", "guardian_sessions",
+  "student_guardians", "support_tickets", "support_ticket_messages",
+  "public_rate_limits"
+]) assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS " + table), "Missing table: " + table);
+assert.match(worker, /access_code_hash/);
+assert.match(worker, /tracking_hash/);
+assert.match(worker, /RETURNING request_count/);
+assert.match(worker, /guardian_sessions/);
+assert.match(worker, /results_release_mode/);
+assert.match(html, /publicAdmissionForm/);
+assert.match(html, /publicHelpdeskForm/);
+assert.match(html, /publicTicketTrackForm/);
+assert.match(html, /publicAnnouncements/);
+assert.match(html, /publicEvents/);
+assert.match(html, /publicResources/);
+assert.match(html, /href="\/guardian"/);
+assert.match(guardian, /\/api\/guardian\/wards/);
+assert.match(guardian, /attendance/);
+assert.match(guardian, /results/);
+assert.match(portal, /schoolServicesAdmin/);
+assert.match(portal, /guardianCreateForm/);
