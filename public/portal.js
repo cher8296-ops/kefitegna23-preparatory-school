@@ -72,6 +72,42 @@ $("certificateRequestForm")?.addEventListener("submit",async e=>{
  try{await api("/certificates/requests",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});msg.textContent="Certificate request submitted for registrar review.";e.currentTarget.reset();await loadStudentCertificates()}
  catch(error){msg.textContent=error.message}
 });
+let latestAcademicReport=null;
+async function loadAcademicReport(){
+ const msg=$("academicReportMessage"),summary=$("academicReportSummary"),classes=$("academicClassReport"),subjects=$("academicSubjectReport");
+ if(!msg||!summary||!classes||!subjects)return;
+ msg.textContent="Loading academic performance…";summary.replaceChildren();classes.replaceChildren();subjects.replaceChildren();
+ try{
+  const d=await api("/admin/academic-reports");latestAcademicReport=d;
+  const metrics=[["Active students",d.summary?.students??0],["Active teachers",d.summary?.teachers??"—"],["Class / section groups",d.classes?.length??0],["Subjects analysed",d.subjects?.length??0]];
+  for(const [label,value] of metrics){const card=document.createElement("article");card.className="analytics-kpi";const strong=document.createElement("strong");strong.textContent=String(value);const small=document.createElement("span");small.textContent=label;card.append(strong,small);summary.append(card)}
+  const heading=document.createElement("h4");heading.textContent="Class and section comparison";classes.append(heading);
+  const table=document.createElement("table");table.className="data-table";const head=document.createElement("tr");
+  for(const label of ["Grade","Section","Subject","Students","Attempts","Graded","Average %","Pass %"]){const th=document.createElement("th");th.textContent=label;head.append(th)}
+  const thead=document.createElement("thead");thead.append(head);table.append(thead);const tbody=document.createElement("tbody");
+  for(const row of d.classes||[]){const tr=document.createElement("tr");for(const value of [row.grade,row.section,row.subject,row.students,row.attempts,row.graded,row.average_percent??"—",row.pass_rate??"—"]){const td=document.createElement("td");td.textContent=String(value??"—");tr.append(td)}tbody.append(tr)}
+  table.append(tbody);classes.append(table);
+  const sh=document.createElement("h4");sh.textContent="Subject analysis";subjects.append(sh);
+  const st=document.createElement("table");st.className="data-table";const sr=document.createElement("tr");
+  for(const label of ["Subject","Attempts","Graded","Average %"]){const th=document.createElement("th");th.textContent=label;sr.append(th)}
+  const sth=document.createElement("thead");sth.append(sr);st.append(sth);const sb=document.createElement("tbody");
+  for(const row of d.subjects||[]){const tr=document.createElement("tr");for(const value of [row.subject,row.attempts,row.graded,row.average_percent??"—"]){const td=document.createElement("td");td.textContent=String(value??"—");tr.append(td)}sb.append(tr)}
+  st.append(sb);subjects.append(st);
+  $("academicReportXlsx").disabled=false;$("academicReportPdf").disabled=false;msg.textContent="Report generated. Only graded attempts contribute to averages.";
+ }catch(error){msg.textContent=error.message}
+}
+$("academicReportLoad")?.addEventListener("click",loadAcademicReport);
+$("academicReportXlsx")?.addEventListener("click",()=>{
+ if(!latestAcademicReport)return;
+ const rows=[["Grade","Section","Subject","Students","Attempts","Graded","Average %","Pass %"],...(latestAcademicReport.classes||[]).map(x=>[x.grade,x.section,x.subject,x.students,x.attempts,x.graded,x.average_percent??"",x.pass_rate??""])];
+ downloadXlsx("k23-class-performance.xlsx","Class performance",rows);
+});
+$("academicReportPdf")?.addEventListener("click",async()=>{
+ if(!latestAcademicReport)return;
+ const rows=(latestAcademicReport.classes||[]).map(x=>[x.grade,x.section,x.subject,x.students,x.attempts,x.graded,x.average_percent??"",x.pass_rate??""]);
+ try{await downloadTablePdf("k23-class-performance.pdf","K23 Class & Subject Performance",["Grade","Section","Subject","Students","Attempts","Graded","Average %","Pass %"],rows,["Generated "+new Date(latestAcademicReport.generated_at*1000).toLocaleString()]);}
+ catch(error){$("academicReportMessage").textContent=error.message}
+});
 $("refresh").onclick=exams;
 let availableExams=[];
 async function exams(){
