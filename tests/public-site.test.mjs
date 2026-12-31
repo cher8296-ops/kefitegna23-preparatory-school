@@ -60,7 +60,7 @@ assert.match(html, /publicAnnouncements/);
 assert.match(html, /publicEvents/);
 assert.match(html, /publicResources/);
 assert.match(html, /href="\/guardian"/);
-assert.match(guardian, /\/api\/guardian\/wards/);
+assert.match(guardian, /api\("\/wards"/);
 assert.match(guardian, /attendance/);
 assert.match(guardian, /results/);
 assert.match(portal, /schoolServicesAdmin/);
