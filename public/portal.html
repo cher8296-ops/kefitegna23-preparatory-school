@@ -46,6 +46,8 @@
    <div><dt>Scheduled window</dt><dd id="confirmWindow"></dd></div>
   </dl>
   <section class="instructions"><h3>Examination instructions</h3><p id="confirmInstructions"></p></section>
+  <section id="examBackgroundFields" class="instructions hidden"><h3>Background information</h3><label>Exam language<select id="examBackgroundLanguage"><option value="en">English</option><option value="om">Afaan Oromoo</option><option value="am">አማርኛ</option></select></label><label class="check"><input id="examTechnicalReady" type="checkbox"> I have checked my device and internet connection.</label><label class="check"><input id="examDeclaration" type="checkbox"> I confirm that I am the registered candidate and will follow the examination rules.</label></section>
+  <label id="examAccessCodeField" class="hidden">One-time code issued by the technology monitor<input id="examAccessCode" autocomplete="one-time-code" maxlength="16" pattern="[A-Fa-f0-9]{16}"></label>
   <p id="confirmError" class="message" role="alert" aria-live="assertive"></p>
   <form id="examConfirmForm" method="dialog" class="exam-confirm-actions">
    <button id="examConfirmCancel" class="ghost" type="submit" value="cancel">Review later</button>
