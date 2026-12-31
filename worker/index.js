@@ -15,8 +15,9 @@ async function inspectK23Upload(file){
  return {bytes,mime,hash,name,ext:K23_FILE_TYPES[mime].ext};
 }
 async function buildK23Pdf(env,report){
- const fontResponse=await env.ASSETS.fetch(new Request("https://k23-assets.local/fonts/NotoSansEthiopic%5Bwdth%2Cwght%5D.ttf"));
- if(!fontResponse.ok)throw new Error("The licensed Noto Sans Ethiopic font asset is not deployed yet.");
+ const fontUrl=env.K23_ETHIOPIC_FONT_URL||"https://raw.githubusercontent.com/google/fonts/main/ofl/notosansethiopic/NotoSansEthiopic%5Bwdth%2Cwght%5D.ttf";
+ const fontResponse=await fetch(fontUrl,{cf:{cacheTtl:86400,cacheEverything:true}});
+ if(!fontResponse.ok)throw new Error("Noto Sans Ethiopic font could not be retrieved from the pinned font source.");
  const fontBytes=new Uint8Array(await fontResponse.arrayBuffer());
  const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
  const font=await doc.embedFont(fontBytes,{subset:true});
