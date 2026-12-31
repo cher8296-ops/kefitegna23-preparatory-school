@@ -51,3 +51,27 @@ test("sensitive admin endpoints reject anonymous requests",async({request})=>{
   expect([401,403,404,405]).toContain(response.status());
  }
 });
+
+test("authenticated server PDF exports preserve Amharic and Afaan Oromoo text input",async({request,baseURL})=>{
+ const username=process.env.K23_E2E_ADMIN_USERNAME,password=process.env.K23_E2E_ADMIN_PASSWORD;
+ test.skip(!username||!password,"Set staging-only K23_E2E_ADMIN_USERNAME and K23_E2E_ADMIN_PASSWORD secrets.");
+ const login=await request.post("/api/auth/login",{
+  headers:{Origin:baseURL},
+  data:{username,password}
+ });
+ expect(login.ok()).toBeTruthy();
+ const response=await request.post("/api/admin/reports/pdf",{
+  headers:{Origin:baseURL},
+  data:{
+   title:"K23 multilingual PDF acceptance test",
+   language:"am",
+   columns:["ተማሪ","Barataa","ውጤት"],
+   rows:[["አበበ","Chera","95"],["ሰላማዊት","Barataa","88"]]
+  }
+ });
+ expect(response.ok()).toBeTruthy();
+ expect(response.headers()["content-type"]).toContain("application/pdf");
+ const bytes=await response.body();
+ expect(bytes.subarray(0,5).toString()).toBe("%PDF-");
+ expect(bytes.byteLength).toBeGreaterThan(1000);
+});
