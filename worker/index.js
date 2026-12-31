@@ -198,6 +198,15 @@ if(u.pathname==="/api/admin/guardians"&&req.method==="POST"){
  ]);}catch{return json({error:"Guardian username already exists or link is invalid"},409)}
  await audit(env,user,"guardian_account_created_and_linked",guardianId);return json({created:true,guardian_id:guardianId},201);
 }
+const guardianLink=u.pathname.match(/^\/api\/admin\/guardians\/([^/]+)\/link$/);
+if(guardianLink&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"Guardian account management access required"},403);
+ const b=await body(req),student=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student' AND active=1").bind(b?.student_id).first();
+ if(!student||b?.consent_verified!==true)return json({error:"Active student and verified guardian consent are required"},400);
+ const guardian=await env.DB.prepare("SELECT id FROM guardian_accounts WHERE id=? AND active=1").bind(guardianLink[1]).first();if(!guardian)return json({error:"Guardian account not found"},404);
+ try{await env.DB.prepare("INSERT INTO student_guardians(id,student_id,guardian_id,relationship,can_view_attendance,can_view_results,consent_verified_at,linked_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid(),student.id,guardian.id,["mother","father","guardian","other"].includes(b.relationship)?b.relationship:"guardian",b.can_view_attendance===false?0:1,b.can_view_results===false?0:1,Math.floor(Date.now()/1000),user.id,Math.floor(Date.now()/1000)).run()}catch{return json({error:"This guardian is already linked to the student, or the link is invalid."},409)}
+ await audit(env,user,"guardian_additional_student_linked",guardian.id);return json({linked:true},201);
+}
 if(u.pathname==="/api/admin/helpdesk/tickets"&&req.method==="GET"){
  if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Helpdesk staff access required"},403);
  const rows=await env.DB.prepare("SELECT t.*,COUNT(m.id) message_count FROM support_tickets t LEFT JOIN support_ticket_messages m ON m.ticket_id=t.id GROUP BY t.id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,t.updated_at DESC LIMIT 300").all();return json({tickets:rows.results});
