@@ -427,7 +427,8 @@ if(ticketEdit&&req.method==="PATCH"){
  if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Helpdesk staff access required"},403);
  const b=await body(req),status=String(b?.status||"in_progress"),priority=String(b?.priority||"normal");if(!["open","in_progress","waiting_user","resolved","closed"].includes(status)||!["low","normal","high","urgent"].includes(priority))return json({error:"Invalid ticket state or priority"},400);
  const now=Math.floor(Date.now()/1000),msg=String(b.message||"").trim();const ticket=await env.DB.prepare("SELECT id FROM support_tickets WHERE id=?").bind(ticketEdit[1]).first();if(!ticket)return json({error:"Ticket not found"},404);
- await env.DB.prepare("UPDATE support_tickets SET status=?,priority=?,assigned_to=?,updated_at=? WHERE id=?").bind(status,priority,user.id,now,ticket.id).run();
+ const assignedTo=String(b.assigned_to||user.id);const assignee=await env.DB.prepare("SELECT id,role FROM users WHERE id=? AND active=1").bind(assignedTo).first();if(!assignee||!["admin","teacher"].includes(assignee.role))return json({error:"Assigned staff account is not active or eligible."},400);
+ await env.DB.prepare("UPDATE support_tickets SET status=?,priority=?,assigned_to=?,updated_at=? WHERE id=?").bind(status,priority,assignedTo,now,ticket.id).run();
  if(msg)await env.DB.prepare("INSERT INTO support_ticket_messages(id,ticket_id,author_id,author_name,is_staff,message,created_at) VALUES(?,?,?,?,1,?,?)").bind(uid(),ticket.id,user.id,user.full_name,msg.slice(0,5000),now).run();
  await audit(env,user,"helpdesk_ticket_updated",ticket.id);return json({updated:true});
 }
