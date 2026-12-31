@@ -129,19 +129,13 @@ if(u.pathname==="/api/public/announcements"&&req.method==="GET"){
 if(u.pathname==="/api/public/events"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,venue,starts_at,ends_at FROM school_events WHERE status='published' AND ends_at>=? ORDER BY starts_at LIMIT 100").bind(Math.floor(Date.now()/1000)).all();return json({events:rows.results});
 }
-const resourceFile=u.pathname.match(/^\/api\/resources\/([^/]+)\/file$/);
-if(resourceFile&&req.method==="GET"){
- if(!env.FILES)return json({error:"Secure file storage is unavailable."},503);
- const row=await env.DB.prepare("SELECT storage_key,mime_type,file_size,visibility,status,review_status FROM resource_library WHERE id=?").bind(resourceFile[1]).first();if(!row||row.status!=="published"||row.review_status!=="approved"||(row.visibility==="staff"&&user.role!=="admin"&&user.role!=="teacher")||(row.visibility==="students"&&user.role==="student"&&row.visibility!=="students"))return json({error:"Resource not found"},404);
- const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored resource is unavailable."},404);return new Response(object.body,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
-}
 if(u.pathname==="/api/resources"&&req.method==="GET"){
  const resourceUser=await getUser(req,env);if(!resourceUser)return json({error:"Authentication required"},401);
- const rows=resourceUser.role==="admin"||resourceUser.role==="teacher"?await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND visibility IN ('public','students','staff') ORDER BY category,title_en LIMIT 200").all():await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND visibility IN ('public','students') ORDER BY category,title_en LIMIT 200").all();
+ const rows=resourceUser.role==="admin"||resourceUser.role==="teacher"?await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND review_status='approved' AND visibility IN ('public','students','staff') ORDER BY category,title_en LIMIT 200").all():await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND review_status='approved' AND visibility IN ('public','students') ORDER BY category,title_en LIMIT 200").all();
  return json({resources:rows.results});
 }
 if(u.pathname==="/api/public/resources"&&req.method==="GET"){
- const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,created_at FROM resource_library WHERE status='published' AND visibility='public' ORDER BY category,title_en LIMIT 200").all();return json({resources:rows.results});
+ const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,created_at FROM resource_library WHERE status='published' AND review_status='approved' AND visibility='public' ORDER BY category,title_en LIMIT 200").all();return json({resources:rows.results});
 }
 const publicResourceFile=u.pathname.match(/^\/api\/public\/resources\/([^/]+)\/file$/);
 if(publicResourceFile&&req.method==="GET"){
@@ -218,6 +212,25 @@ const user=await getUser(req,env);if(u.pathname==="/api/auth/me"&&req.method==="
 
 /* Staff-only admission review, CMS publishing, guardian linking and helpdesk triage. */
 const canManageSchoolNow=user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
+if(u.pathname==="/api/admin/reports/pdf"&&req.method==="POST"){
+ if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Report export access required"},403);
+ const size=Number(req.headers.get("Content-Length")||0);if(size>2*1024*1024)return json({error:"Report request exceeds 2 MB."},413);
+ const b=await body(req);
+ if(!b||typeof b.title!=="string"||!Array.isArray(b.columns)||!Array.isArray(b.rows)||b.columns.length<1||b.columns.length>10||b.rows.length>1000||b.rows.some(row=>!Array.isArray(row)||row.length!==b.columns.length))return json({error:"Provide a title, 1–10 columns and up to 1000 rows."},400);
+ const report={title:b.title.slice(0,140),language:["en","om","am"].includes(b.language)?b.language:"en",columns:b.columns.map(x=>String(x).slice(0,60)),rows:b.rows.map(row=>row.map(x=>String(x??"").slice(0,1000)))};
+ try{const bytes=await buildK23Pdf(env,report);return new Response(bytes,{headers:{"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=k23-report-"+new Date().toISOString().slice(0,10)+".pdf","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}})}catch(error){return json({error:error?.message||"Server PDF generation failed."},503)}
+}
+
+const resourceFile=u.pathname.match(/^\/api\/resources\/([^/]+)\/file$/);
+if(resourceFile&&req.method==="GET"){
+ const resourceUser=await getUser(req,env);if(!resourceUser)return json({error:"Authentication required"},401);
+ if(!env.FILES)return json({error:"Secure file storage is unavailable."},503);
+ const row=await env.DB.prepare("SELECT storage_key,mime_type,file_size,visibility,status,review_status FROM resource_library WHERE id=?").bind(resourceFile[1]).first();
+ if(!row||row.status!=="published"||row.review_status!=="approved"||(row.visibility==="staff"&&!["admin","teacher"].includes(resourceUser.role))||(row.visibility==="students"&&!["admin","teacher","student"].includes(resourceUser.role)))return json({error:"Resource not found"},404);
+ const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored resource is unavailable."},404);
+ return new Response(object.body,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+}
+
 if(u.pathname==="/api/admin/admissions"&&req.method==="GET"&&false)return json({});
 const admissionDocs=u.pathname.match(/^\/api\/admin\/admissions\/([^/]+)\/documents(?:\/([^/]+))?$/);
 if(admissionDocs&&req.method==="GET"){
@@ -403,7 +416,7 @@ if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
  const r=await env.DB.prepare("SELECT DISTINCT e.id,e.title,e.subject,e.grade,e.status,e.opens_at,e.closes_at FROM exams e WHERE ("+clauses.join(" OR ")+") ORDER BY e.opens_at DESC LIMIT 100").bind(...values).all();
  return json({exams:r.results});
 }
-const sessionControl=u.pathname.match(/^\\/api\\/proctor\\/exams\\/([^/]+)\\/session-control$/);
+const sessionControl=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/session-control$/);
 if(sessionControl){
  const examId=sessionControl[1],exam=await env.DB.prepare("SELECT id,status FROM exams WHERE id=?").bind(examId).first();
  if(!exam)return json({error:"Examination not found"},404);
@@ -425,7 +438,7 @@ if(sessionControl){
  }
  return json({error:"Method not allowed"},405);
 }
-const backgroundInfo=u.pathname.match(/^\\/api\\/exams\\/([^/]+)\\/background$/);
+const backgroundInfo=u.pathname.match(/^\/api\/exams\/([^/]+)\/background$/);
 if(backgroundInfo){
  if(user.role!=="student")return json({error:"Student account required"},403);
  const exam=await env.DB.prepare("SELECT id,grade,status,background_information_required FROM exams WHERE id=?").bind(backgroundInfo[1]).first();
@@ -632,7 +645,7 @@ if(u.pathname==="/api/transcript"&&req.method==="GET"){
  if(user.role!=="student")return json({error:"Student account required"},403);const now=Math.floor(Date.now()/1000);
  const rows=await env.DB.prepare("SELECT a.id attempt_id,e.title,e.subject,e.grade,e.closes_at,e.results_release_mode,a.score,a.max_score,a.status,a.submitted_at,a.graded_at,a.teacher_feedback,COALESCE(bp.pass_mark_percent,50) pass_mark_percent,CASE WHEN a.status='graded' AND (e.results_release_mode='immediate_objective' OR (e.results_release_mode='after_all_sessions' AND e.closes_at<=? AND NOT EXISTS(SELECT 1 FROM exam_sessions s WHERE s.exam_id=e.id AND s.status IN ('scheduled','open') AND s.ends_at>?)) OR (e.results_release_mode='after_grading' AND e.closes_at<=? AND NOT EXISTS(SELECT 1 FROM exam_sessions s WHERE s.exam_id=e.id AND s.status IN ('scheduled','open') AND s.ends_at>?) AND NOT EXISTS(SELECT 1 FROM attempts pending WHERE pending.exam_id=e.id AND pending.status IN ('submitted','in_progress'))) THEN a.score ELSE NULL END released_score FROM attempts a JOIN exams e ON e.id=a.exam_id LEFT JOIN exam_blueprints bp ON bp.id=e.blueprint_id WHERE a.student_id=? AND a.status IN ('graded','submitted') ORDER BY a.submitted_at DESC").bind(now,now,now,now,user.id).all();return json({student:{full_name:user.full_name,student_id:user.username,grade:user.grade,section:user.section},records:rows.results.map(r=>({...r,status:r.status==="graded"&&r.released_score===null?"graded_pending_release":r.status,score:r.released_score,percentage:r.released_score===null||!r.max_score?null:Number((r.released_score*100/r.max_score).toFixed(2)),outcome:r.released_score===null?null:(r.released_score*100/Math.max(1,r.max_score)>=r.pass_mark_percent?"passed":"failed"),teacher_feedback:r.released_score===null?null:r.teacher_feedback}))});
 }
-if(u.pathname==="/api/admin/users"&&req.method==="POST"){if(!["admin","teacher"].includes(user.role)&&!await canManageUsers(env,user))return json({error:"Staff access required"},403);const b=await body(req);if(user.role==="teacher"&&b?.role!=="student")return json({error:"Teachers may create student accounts only"},403);if(!b?.username||typeof b.username!=="string"||b.username.trim().length>120||!b.full_name||typeof b.full_name!=="string"||b.full_name.trim().length>160||!b.password||typeof b.password!=="string"||b.password.length<12||b.password.length>256||!["student","teacher"].includes(b.role)||String(b.email||"").length>254||String(b.grade||"").length>40||String(b.section||"").length>40||b.email&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(b.email))return json({error:"Valid account fields and a 12–256 character password are required"},400);const id=uid();try{await env.DB.prepare("INSERT INTO users(id,username,full_name,email,role,grade,section,password_hash) VALUES(?,?,?,?,?,?,?,?)").bind(id,b.username.trim(),b.full_name.trim(),String(b.email||"").trim()||null,b.role,String(b.grade||"").trim()||null,String(b.section||"").trim()||null,await pwHash(b.password)).run()}catch{return json({error:"Username or email already exists"},409)}await audit(env,user,"user_created",id);return json({created:true,id},201)}
+if(u.pathname==="/api/admin/users"&&req.method==="POST"){if(!["admin","teacher"].includes(user.role)&&!await canManageUsers(env,user))return json({error:"Staff access required"},403);const b=await body(req);if(user.role==="teacher"&&b?.role!=="student")return json({error:"Teachers may create student accounts only"},403);if(!b?.username||typeof b.username!=="string"||b.username.trim().length>120||!b.full_name||typeof b.full_name!=="string"||b.full_name.trim().length>160||!b.password||typeof b.password!=="string"||b.password.length<12||b.password.length>256||!["student","teacher"].includes(b.role)||String(b.email||"").length>254||String(b.grade||"").length>40||String(b.section||"").length>40||b.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email))return json({error:"Valid account fields and a 12–256 character password are required"},400);const id=uid();try{await env.DB.prepare("INSERT INTO users(id,username,full_name,email,role,grade,section,password_hash) VALUES(?,?,?,?,?,?,?,?)").bind(id,b.username.trim(),b.full_name.trim(),String(b.email||"").trim()||null,b.role,String(b.grade||"").trim()||null,String(b.section||"").trim()||null,await pwHash(b.password)).run()}catch{return json({error:"Username or email already exists"},409)}await audit(env,user,"user_created",id);return json({created:true,id},201)}
 // Reusable question bank: authors create drafts; a different reviewer must approve before exam use.
 if(u.pathname==="/api/admin/question-bank"&&["GET","POST"].includes(req.method)){
  if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
@@ -992,7 +1005,7 @@ if(userEdit&&req.method==="PATCH"){
  const old=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userEdit[1]).first();if(!old)return json({error:"User not found"},404);
  if(user.role!=="admin"&&old.role==="admin")return json({error:"Only a system administrator may edit an administrator account"},403);
  const b=await body(req)||{},full=String(b.full_name??"").trim(),email=String(b.email??"").trim(),username=String(b.username??"").trim(),grade=String(b.grade??"").trim(),section=String(b.section??"").trim();
- if(!full||full.length>160||!username||username.length>120||email.length>254||grade.length>40||section.length>40||email&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return json({error:"Valid full name, username, email, grade and section are required"},400);
+ if(!full||full.length>160||!username||username.length>120||email.length>254||grade.length>40||section.length>40||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Valid full name, username, email, grade and section are required"},400);
  if(b.password!==undefined&&(typeof b.password!=="string"||b.password.length<12||b.password.length>256))return json({error:"New password must contain 12–256 characters"},400);
  try{if(b.password!==undefined)await env.DB.prepare("UPDATE users SET username=?,full_name=?,email=?,grade=?,section=?,password_hash=? WHERE id=?").bind(username,full,email||null,grade||null,section||null,await pwHash(b.password),old.id).run();else await env.DB.prepare("UPDATE users SET username=?,full_name=?,email=?,grade=?,section=? WHERE id=?").bind(username,full,email||null,grade||null,section||null,old.id).run()}catch{return json({error:"Username or email already exists"},409)}
  if(b.password!==undefined)await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(old.id).run();
