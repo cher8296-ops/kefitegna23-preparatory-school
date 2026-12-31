@@ -144,6 +144,70 @@ if(u.pathname.startsWith("/api/guardian/")){
  return json({error:"Guardian endpoint not found"},404);
 }
 const user=await getUser(req,env);if(u.pathname==="/api/auth/me"&&req.method==="GET")return user?json({user}):json({error:"Authentication required"},401);if(!user)return json({error:"Authentication required"},401);
+
+/* Staff-only admission review, CMS publishing, guardian linking and helpdesk triage. */
+const canManageSchoolNow=user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
+if(u.pathname==="/api/admin/admissions"&&req.method==="GET"){
+ if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Admission reviewer access required"},403);
+ const status=u.searchParams.get("status"),rows=status?await env.DB.prepare("SELECT id,application_no,applicant_name,applicant_phone,applicant_email,applied_grade,stream,previous_school,guardian_name,guardian_phone,status,reviewer_note,created_at,updated_at FROM admission_applications WHERE status=? ORDER BY created_at DESC LIMIT 500").bind(status).all():await env.DB.prepare("SELECT id,application_no,applicant_name,applicant_phone,applicant_email,applied_grade,stream,previous_school,guardian_name,guardian_phone,status,reviewer_note,created_at,updated_at FROM admission_applications ORDER BY created_at DESC LIMIT 500").all();return json({applications:rows.results});
+}
+const admissionReview=u.pathname.match(/^\/api\/admin\/admissions\/([^/]+)\/review$/);
+if(admissionReview&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"School admission reviewer access required"},403);
+ const b=await body(req),allowed=["under_review","documents_required","eligible","waitlisted","accepted","rejected","withdrawn"];
+ if(!allowed.includes(b?.status))return json({error:"Invalid admission decision"},400);
+ const note=String(b.note||"").trim().slice(0,2000),now=Math.floor(Date.now()/1000);
+ const r=await env.DB.prepare("UPDATE admission_applications SET status=?,reviewer_note=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=?").bind(b.status,note,user.id,now,now,admissionReview[1]).run();
+ if(!r.meta.changes)return json({error:"Application not found"},404);await audit(env,user,"admission_status_changed",admissionReview[1]);return json({updated:true,status:b.status});
+}
+if(u.pathname==="/api/admin/announcements"&&req.method==="GET"){
+ if(!canManageSchoolNow)return json({error:"School CMS access required"},403);
+ const rows=await env.DB.prepare("SELECT * FROM public_announcements ORDER BY updated_at DESC LIMIT 300").all();return json({announcements:rows.results});
+}
+if(u.pathname==="/api/admin/announcements"&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"School CMS access required"},403);
+ const b=await body(req),category=String(b?.category||"notice"),status=String(b?.status||"draft");
+ if(!b?.title_en||String(b.title_en).length>180||!["news","notice","event","admission","academic"].includes(category)||!["draft","published","archived"].includes(status))return json({error:"Valid English title, category and status are required"},400);
+ const id=uid(),now=Math.floor(Date.now()/1000);await env.DB.prepare("INSERT INTO public_announcements(id,title_en,title_om,title_am,body_en,body_om,body_am,category,priority,status,starts_at,ends_at,created_by,published_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,String(b.title_en),String(b.title_om||""),String(b.title_am||""),String(b.body_en||""),String(b.body_om||""),String(b.body_am||""),category,Math.max(-100,Math.min(100,Number(b.priority)||0)),status,b.starts_at||null,b.ends_at||null,user.id,status==="published"?now:null,now,now).run();await audit(env,user,"announcement_created",id);return json({created:true,id},201);
+}
+const announcementEdit=u.pathname.match(/^\/api\/admin\/announcements\/([^/]+)$/);
+if(announcementEdit&&req.method==="PATCH"){
+ if(!canManageSchoolNow)return json({error:"School CMS access required"},403);
+ const b=await body(req),old=await env.DB.prepare("SELECT * FROM public_announcements WHERE id=?").bind(announcementEdit[1]).first();if(!old)return json({error:"Announcement not found"},404);
+ const status=b?.status||old.status;if(!["draft","published","archived"].includes(status))return json({error:"Invalid publication status"},400);const now=Math.floor(Date.now()/1000);
+ await env.DB.prepare("UPDATE public_announcements SET title_en=?,title_om=?,title_am=?,body_en=?,body_om=?,body_am=?,category=?,priority=?,status=?,starts_at=?,ends_at=?,published_at=?,updated_at=? WHERE id=?").bind(String(b.title_en??old.title_en),String(b.title_om??old.title_om),String(b.title_am??old.title_am),String(b.body_en??old.body_en),String(b.body_om??old.body_om),String(b.body_am??old.body_am),String(b.category??old.category),Number.isFinite(Number(b.priority))?Number(b.priority):old.priority,status,b.starts_at??old.starts_at,b.ends_at??old.ends_at,status==="published"?(old.published_at||now):old.published_at,now,old.id).run();await audit(env,user,"announcement_updated",old.id);return json({updated:true});
+}
+if(u.pathname==="/api/admin/events"&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"School CMS access required"},403);
+ const b=await body(req);if(!b?.title_en||!Number.isInteger(b.starts_at)||!Number.isInteger(b.ends_at)||b.ends_at<=b.starts_at)return json({error:"Event title and valid start/end timestamps are required"},400);
+ const id=uid(),now=Math.floor(Date.now()/1000),status=["draft","published","cancelled"].includes(b.status)?b.status:"draft";
+ await env.DB.prepare("INSERT INTO school_events(id,title_en,title_om,title_am,description_en,description_om,description_am,venue,starts_at,ends_at,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,String(b.title_en),String(b.title_om||""),String(b.title_am||""),String(b.description_en||""),String(b.description_om||""),String(b.description_am||""),String(b.venue||""),b.starts_at,b.ends_at,status,user.id,now,now).run();await audit(env,user,"school_event_created",id);return json({created:true,id},201);
+}
+if(u.pathname==="/api/admin/guardians"&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"Guardian account management access required"},403);
+ const b=await body(req),username=String(b?.username||"").trim(),name=String(b?.full_name||"").trim(),phone=String(b?.phone||"").trim(),password=String(b?.temporary_password||"");
+ if(username.length<3||username.length>80||name.length<2||name.length>180||phone.length<7||phone.length>30||password.length<12||!b.student_id||!b.consent_verified)return json({error:"Guardian details, linked student, verified consent and temporary password (12+ chars) are required"},400);
+ const student=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='student' AND active=1").bind(b.student_id).first();if(!student)return json({error:"Active student not found"},404);
+ const id=uid(),now=Math.floor(Date.now()/1000),guardianId=uid();
+ try{await env.DB.batch([
+ env.DB.prepare("INSERT INTO guardian_accounts(id,username,full_name,phone,email,password_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(guardianId,username,name,phone,String(b.email||"").slice(0,180)||null,await pwHash(password),user.id,now),
+ env.DB.prepare("INSERT INTO student_guardians(id,student_id,guardian_id,relationship,can_view_attendance,can_view_results,consent_verified_at,linked_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(id,student.id,guardianId,["mother","father","guardian","other"].includes(b.relationship)?b.relationship:"guardian",b.can_view_attendance===false?0:1,b.can_view_results===false?0:1,now,user.id,now)
+ ]);}catch{return json({error:"Guardian username already exists or link is invalid"},409)}
+ await audit(env,user,"guardian_account_created_and_linked",guardianId);return json({created:true,guardian_id:guardianId},201);
+}
+if(u.pathname==="/api/admin/helpdesk/tickets"&&req.method==="GET"){
+ if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Helpdesk staff access required"},403);
+ const rows=await env.DB.prepare("SELECT t.*,COUNT(m.id) message_count FROM support_tickets t LEFT JOIN support_ticket_messages m ON m.ticket_id=t.id GROUP BY t.id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,t.updated_at DESC LIMIT 300").all();return json({tickets:rows.results});
+}
+const ticketEdit=u.pathname.match(/^\/api\/admin\/helpdesk\/tickets\/([^/]+)$/);
+if(ticketEdit&&req.method==="PATCH"){
+ if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Helpdesk staff access required"},403);
+ const b=await body(req),status=String(b?.status||"in_progress"),priority=String(b?.priority||"normal");if(!["open","in_progress","waiting_user","resolved","closed"].includes(status)||!["low","normal","high","urgent"].includes(priority))return json({error:"Invalid ticket state or priority"},400);
+ const now=Math.floor(Date.now()/1000),msg=String(b.message||"").trim();const ticket=await env.DB.prepare("SELECT id FROM support_tickets WHERE id=?").bind(ticketEdit[1]).first();if(!ticket)return json({error:"Ticket not found"},404);
+ await env.DB.prepare("UPDATE support_tickets SET status=?,priority=?,assigned_to=?,updated_at=? WHERE id=?").bind(status,priority,user.id,now,ticket.id).run();
+ if(msg)await env.DB.prepare("INSERT INTO support_ticket_messages(id,ticket_id,author_id,author_name,is_staff,message,created_at) VALUES(?,?,?,?,1,?,?)").bind(uid(),ticket.id,user.id,user.full_name,msg.slice(0,5000),now).run();
+ await audit(env,user,"helpdesk_ticket_updated",ticket.id);return json({updated:true});
+}
 if(u.pathname==="/api/admin/role-assignments"&&req.method==="GET"){
  if(user.role!=="admin")return json({error:"System administrator access required"},403);
  const r=await env.DB.prepare("SELECT ra.id,ra.user_id,u.username,u.full_name,ra.role_code,ra.scope_type,ra.scope_id,ra.active,ra.created_at,byuser.username AS assigned_by FROM role_assignments ra JOIN users u ON u.id=ra.user_id JOIN users byuser ON byuser.id=ra.assigned_by ORDER BY ra.created_at DESC LIMIT 500").all();
