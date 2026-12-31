@@ -36,3 +36,15 @@
 #admissions #publicAdmissionMsg,#admissions #admissionStatusMsg{min-height:20px;margin:0;color:var(--ink);overflow-wrap:anywhere}
 @media(max-width:900px){#admissions.notice{grid-template-columns:minmax(0,1fr)}#admissions>.notice-status:last-child{grid-column:1}}
 @media(max-width:560px){#admissions.notice{gap:18px;padding-left:18px;padding-right:18px}#admissions>.notice-status{padding:18px}}
+
+/* Public FAQ: semantic disclosure widgets with generous touch targets. */
+.faq-list{display:grid;gap:10px;max-width:920px;margin:26px auto 0}
+.faq-list details{border:1px solid var(--line,#dbe3ed);border-radius:9px;background:#fff;padding:0 18px}
+.faq-list summary{position:relative;cursor:pointer;list-style:none;padding:18px 32px 18px 0;color:var(--navy);font-weight:700;line-height:1.5}
+.faq-list summary::-webkit-details-marker{display:none}
+.faq-list summary::after{content:"+";position:absolute;right:2px;top:14px;font-size:24px;color:var(--gold)}
+.faq-list details[open] summary::after{content:"−"}
+.faq-list details p{margin:0;padding:0 0 18px;color:var(--muted);line-height:1.7;max-width:78ch}
+.faq-list summary:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:4px}
+.faq-support{text-align:center;margin:24px auto 0;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.faq-list details *{scroll-behavior:auto}}
