@@ -76,4 +76,4 @@ for (const phrase of ["How do I apply for admission?","How can I check my admiss
 for (const language of ["data-en=","data-om=","data-am="]) assert.ok(faq.split(language).length - 1 >= 8, "FAQ must be trilingual");
 
 const styles = readFileSync("public/styles.css", "utf8");
-assert.match(styles, /\\.section \\.eyebrow\\{color:#805b13\\}/, "Section eyebrow text must meet WCAG AA contrast on light backgrounds");
+assert.ok(styles.includes(".section .eyebrow{color:#805b13}"), "Section eyebrow text must meet WCAG AA contrast on light backgrounds");
