@@ -216,7 +216,7 @@ if(proctorExam){
    const code=Array.from(random(8),x=>x.toString(16).padStart(2,"0")).join("").toUpperCase(),expires=Math.floor(Date.now()/1000)+900;
    await env.DB.prepare("INSERT INTO exam_access_codes(id,exam_id,student_id,code_hash,expires_at,used_at,issued_by,created_at) VALUES(?,?,?,?,?,NULL,?,?) ON CONFLICT(exam_id,student_id) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,used_at=NULL,issued_by=excluded.issued_by,created_at=excluded.created_at").bind(uid(),examId,b.student_id,await digest(code),expires,user.id,Math.floor(Date.now()/1000)).run();
    temporary_code=code;
-  }else if(b.status==="absent")await env.DB.prepare("UPDATE exam_access_codes SET used_at=? WHERE exam_id=? AND student_id=? AND used_at IS NULL").bind(Math.floor(Date.now()/1000),examId,b.student_id).run();
+  }else await env.DB.prepare("UPDATE exam_access_codes SET used_at=? WHERE exam_id=? AND student_id=? AND used_at IS NULL").bind(Math.floor(Date.now()/1000),examId,b.student_id).run();
   await audit(env,user,"exam_attendance_"+b.status,b.student_id);
   if(temporary_code)await audit(env,user,"exam_one_time_code_issued",b.student_id);
   return json({updated:true,temporary_code,code_expires_in_seconds:temporary_code?900:null});
