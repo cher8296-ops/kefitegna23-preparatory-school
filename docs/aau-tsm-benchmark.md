@@ -135,3 +135,18 @@ The publicly readable admission form describes student and guardian identity/con
 - No AAU source code or confidential data is included.
 - K23 currently has no verified iSIMS integration, biometric identity verification, locked-down exam browser, webcam proctoring or off-site backup/restore.
 - Never use real student records or high-stakes examinations until the release gates are completed.
+
+
+### K23 implementation update — exam-day controls
+
+The current feature branch now includes the following original K23 workflows, inspired by the publicly documented AAU test-day sequence:
+
+- **Technology Monitor access:** an administrator can assign the `technology_monitor` role at school or exam scope. The monitor can inspect and change only permitted exam-session states (locked, open, paused, closed); state changes are audited.
+- **Controlled session opening:** when an exam is configured with `session_unlock_required`, candidate attempt creation is rejected unless the assigned monitor has opened the session.
+- **Candidate background declaration:** when enabled by the exam administrator, a candidate must submit a language selection (English, Afaan Oromo or Amharic), device/network readiness confirmation and candidate declaration before starting.
+- **Identity check and one-time access code:** after in-person identity check-in, the proctor receives a randomly generated 16-hex-character code (8 random bytes). Only its digest is stored; the code expires after 15 minutes and is consumed once. Changing check-in status invalidates any outstanding code. The code is shown once in the staff operations panel and must be given directly to the verified candidate.
+- **Audit trail:** session transitions, identity check-in and code issuance are recorded as audit events.
+
+**Current automated verification:** GitHub Actions run [52924877722](https://github.com/cher8296-ops/kefitegna23-preparatory-school/actions/runs/52924877722) passed JavaScript syntax checks, all repository source-contract tests, whitespace validation, clean SQLite migration application and foreign-key checks on commit `8ff45e072938190d48b5cf4276a373be375b26b5`. This does not prove browser-level E2E, concurrency, penetration testing or live staging operation.
+
+**Still release-blocking:** browser E2E for monitor assignment and candidate journeys; negative scope/role tests; independent review of OTP delivery and operational handling; verify pause/close behavior against active attempts; mobile/screen-reader testing; server-side PDF with Ethiopic fonts; admissions, CMS/news/events, resources/document library, helpdesk, parent/guardian and certificate workflows; restore drill; and staged 300/550/1000-user load tests. The staging deployment last verified in the project history predates this feature-branch commit. Production deployment and PR merge have not been performed.
