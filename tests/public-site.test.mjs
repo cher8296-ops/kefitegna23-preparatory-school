@@ -74,3 +74,6 @@ assert.ok(nav.includes('href="#faq"'), "Main navigation must link to Help and FA
 assert.ok(faq.includes("<details>") && faq.includes("<summary"), "FAQ answers must use native accessible disclosure controls");
 for (const phrase of ["How do I apply for admission?","How can I check my admission status?","What if I cannot sign in?","How do parents and guardians view student information?"]) assert.ok(faq.includes(phrase), "Missing public help topic: "+phrase);
 for (const language of ["data-en=","data-om=","data-am="]) assert.ok(faq.split(language).length - 1 >= 8, "FAQ must be trilingual");
+
+const styles = readFileSync("public/styles.css", "utf8");
+assert.match(styles, /\\.section \\.eyebrow\\{color:#805b13\\}/, "Section eyebrow text must meet WCAG AA contrast on light backgrounds");
