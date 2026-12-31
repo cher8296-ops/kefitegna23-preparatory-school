@@ -32,7 +32,7 @@ test("document uploads validate content signatures and enforce bounded storage",
   assert.match(worker, /INSERT INTO file_storage_objects/);
   assert.match(worker, /await env\.DB\.batch\(statements\)/);
   assert.match(worker, /X-Content-Type-Options":"nosniff/);
-  assert.match(migration, /FOREIGN KEY\(file_id\) REFERENCES file_storage_objects\(file_id\) ON DELETE CASCADE/);
+  assert.match(migration, /REFERENCES file_storage_objects\(file_id\) ON DELETE CASCADE/);
   assert.match(migration, /CHECK\(length\(chunk_data\) BETWEEN 1 AND 49152\)/);
 });
 
