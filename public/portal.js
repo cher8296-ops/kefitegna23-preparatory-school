@@ -21,42 +21,11 @@ function makeStoredZip(files){
 function pdfBytes(parts){const length=parts.reduce((n,p)=>n+p.length,0),out=new Uint8Array(length);let at=0;for(const part of parts){out.set(part,at);at+=part.length}return out}
 function pdfAscii(value){return new TextEncoder().encode(value)}
 async function downloadTablePdf(filename,title,columns,rows,summary=[]){
- const pageW=1684,pageH=1190,margin=64,usableW=pageW-margin*2,headerH=205,rowFont=20,lineH=27,pad=12;
- const widths=columns.map(()=>usableW/columns.length),pages=[];
- let canvas=document.createElement("canvas");canvas.width=pageW;canvas.height=pageH;let ctx=canvas.getContext("2d");
- const drawPage=pageNo=>{ctx.fillStyle="#fff";ctx.fillRect(0,0,pageW,pageH);ctx.fillStyle="#102b4e";ctx.font="bold 38px Arial, sans-serif";ctx.fillText(title,margin,76);ctx.fillStyle="#526174";ctx.font="18px Arial, sans-serif";ctx.fillText("Kefitegna23 Preparatory School · K23 TSM",margin,112);ctx.fillText("Generated: "+new Date().toLocaleString()+" · Page "+pageNo,margin,145);ctx.strokeStyle="#d8ad55";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(margin,165);ctx.lineTo(pageW-margin,165);ctx.stroke()};
- let y=headerH;drawPage(1);
- for(const line of summary){ctx.fillStyle="#26374b";ctx.font="bold 18px Arial, sans-serif";ctx.fillText(String(line).slice(0,180),margin,y);y+=30}
- const drawHead=()=>{let x=margin;ctx.fillStyle="#eaf0f7";ctx.fillRect(margin,y,usableW,46);ctx.fillStyle="#102b4e";ctx.font="bold 17px Arial, sans-serif";columns.forEach((col,i)=>{ctx.fillText(String(col),x+pad,y+29,Math.max(20,widths[i]-pad*2));x+=widths[i]});y+=46};
- const wrap=(text,maxWidth,font)=>{ctx.font=font;const words=String(text??"").split(/\s+/);const lines=[];let line="";for(const word of words){const next=line?line+" "+word:word;if(ctx.measureText(next).width>maxWidth&&line){lines.push(line);line=word}else line=next}lines.push(line);return lines};
- drawHead();
- for(let ri=0;ri<rows.length;ri++){
-  const cells=columns.map((_,i)=>String(rows[ri]?.[i]??""));
-  const wrapped=cells.map((value,i)=>wrap(value,Math.max(30,widths[i]-pad*2),"18px Arial, sans-serif"));
-  const height=Math.max(48,...wrapped.map(lines=>lines.length*lineH+pad*2));
-  if(y+height>pageH-70){pages.push(canvas);canvas=document.createElement("canvas");canvas.width=pageW;canvas.height=pageH;ctx=canvas.getContext("2d");drawPage(pages.length+1);y=headerH;drawHead()}
-  if(ri%2===0){ctx.fillStyle="#f8fafc";ctx.fillRect(margin,y,usableW,height)}
-  ctx.strokeStyle="#d9e1ea";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(margin,y+height);ctx.lineTo(pageW-margin,y+height);ctx.stroke();
-  let x=margin;wrapped.forEach((lines,i)=>{ctx.fillStyle="#253449";ctx.font="18px Arial, sans-serif";lines.forEach((line,j)=>ctx.fillText(line,x+pad,y+pad+18+j*lineH,Math.max(20,widths[i]-pad*2)));x+=widths[i]});y+=height;
- }
- pages.push(canvas);
- const images=[];for(const page of pages){const blob=await new Promise(resolve=>page.toBlob(resolve,"image/jpeg",0.9));if(!blob)throw Error("Could not render the PDF page");images.push(new Uint8Array(await blob.arrayBuffer()))}
- const objects=[],pageIds=images.map((_,i)=>3+i*3),imageIds=images.map((_,i)=>4+i*3),contentIds=images.map((_,i)=>5+i*3),kids=pageIds.map(id=>id+" 0 R").join(" ");
- objects[1]=pdfAscii("<< /Type /Catalog /Pages 2 0 R >>");
- objects[2]=pdfAscii("<< /Type /Pages /Kids ["+kids+"] /Count "+images.length+" >>");
- for(let i=0;i<images.length;i++){
-  const w=pageW,h=pageH;
-  objects[pageIds[i]]=pdfAscii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /XObject << /Im0 "+imageIds[i]+" 0 R >> >> /Contents "+contentIds[i]+" 0 R >>");
-  const head=pdfAscii("<< /Type /XObject /Subtype /Image /Width "+(w)+" /Height "+h+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+images[i].length+" >>\nstream\n");
-  objects[imageIds[i]]=pdfBytes([head,images[i],pdfAscii("\nendstream")]);
-  const stream=pdfAscii("q 842 0 0 595 0 0 cm /Im0 Do Q");
-  objects[contentIds[i]]=pdfBytes([pdfAscii("<< /Length "+stream.length+" >>\nstream\n"),stream,pdfAscii("\nendstream")]);
- }
- const chunks=[pdfAscii("%PDF-1.4\n%K23\n")],offsets=[0];let offset=chunks[0].length;
- for(let id=1;id<objects.length;id++){offsets[id]=offset;const chunk=pdfBytes([pdfAscii(id+" 0 obj\n"),objects[id],pdfAscii("\nendobj\n")]);chunks.push(chunk);offset+=chunk.length}
- const xref=offset;let table="xref\n0 "+objects.length+"\n0000000000 65535 f \n";for(let id=1;id<objects.length;id++)table+=String(offsets[id]).padStart(10,"0")+" 00000 n \n";
- chunks.push(pdfAscii(table+"trailer\n<< /Size "+objects.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF"));
- const blob=new Blob([pdfBytes(chunks)],{type:"application/pdf"}),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+ const payload={title,language,columns,rows:summary.length?[[summary.map(String).join(" · ")],...rows]:rows};
+ const response=await fetch(API+"/admin/reports/pdf",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+ if(!response.ok){const d=await response.json().catch(()=>({error:"Server PDF generation failed."}));throw Error(d.error||"Server PDF generation failed.");}
+ const blob=await response.blob();if(blob.type!=="application/pdf")throw Error("The server did not return a PDF file.");
+ const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 function downloadXlsx(filename,sheetName,rows){
  const cols=Math.max(1,...rows.map(row=>row.length));
