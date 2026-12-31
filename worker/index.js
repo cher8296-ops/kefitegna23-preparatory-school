@@ -148,8 +148,6 @@ const publicResourceFile=u.pathname.match(/^\/api\/public\/resources\/([^/]+)\/f
   const row=await env.DB.prepare("SELECT storage_key,storage_backend,mime_type,file_size FROM resource_library WHERE id=? AND status='published' AND review_status='approved' AND visibility='public'").bind(publicResourceFile[1]).first();if(!row)return json({error:"Resource not found"},404);
   return k23FileResponse(env,row,{"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"public, max-age=300"});
  }
- const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored resource is unavailable."},404);return new Response(object.body,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff"}});
-}
 if(u.pathname==="/api/admissions/apply"&&req.method==="POST"){
  const bucket=await requestBucket("admission");if(!await publicRateLimit(bucket,5,86400))return json({error:"Daily application limit reached. Contact the school office for help."},429);
  const b=await body(req),name=String(b?.applicant_name||"").trim(),phone=String(b?.applicant_phone||"").trim(),guardian=String(b?.guardian_name||"").trim(),guardianPhone=String(b?.guardian_phone||"").trim(),grade=String(b?.applied_grade||""),stream=String(b?.stream||"");
@@ -168,7 +166,6 @@ if(u.pathname==="/api/admissions/status"&&req.method==="POST"){
 const admissionUpload=u.pathname.match(/^\/api\/admissions\/([^/]+)\/documents$/);
 if(admissionUpload&&req.method==="POST"){
  const bucket=await requestBucket("admission-document-upload");if(!await publicRateLimit(bucket,20,3600))return json({error:"Too many document uploads. Try again later."},429);
- if(!env.FILES)return json({error:"Secure document storage is not configured yet."},503);
  const form=await req.formData(),applicationNo=decodeURIComponent(admissionUpload[1]).toUpperCase(),code=String(form.get("access_code")||"").trim().toUpperCase(),file=form.get("file"),kind=String(form.get("document_type")||"other");
  if(!code||!file||!["identity","transcript","other"].includes(kind))return json({error:"Application access code, document type and file are required."},400);
  const app=await env.DB.prepare("SELECT id FROM admission_applications WHERE application_no=? AND access_code_hash=?").bind(applicationNo,await digest(code)).first();if(!app)return json({error:"Application not found or access code is incorrect."},404);
@@ -232,7 +229,6 @@ if(u.pathname==="/api/admin/reports/pdf"&&req.method==="POST"){
 const resourceFile=u.pathname.match(/^\/api\/resources\/([^/]+)\/file$/);
 if(resourceFile&&req.method==="GET"){
  const resourceUser=await getUser(req,env);if(!resourceUser)return json({error:"Authentication required"},401);
- if(!env.FILES)return json({error:"Secure file storage is unavailable."},503);
  const row=await env.DB.prepare("SELECT storage_key,storage_backend,mime_type,file_size,visibility,status,review_status FROM resource_library WHERE id=?").bind(resourceFile[1]).first();
  if(!row||row.status!=="published"||row.review_status!=="approved"||(row.visibility==="staff"&&!["admin","teacher"].includes(resourceUser.role))||(row.visibility==="students"&&!["admin","teacher","student"].includes(resourceUser.role)))return json({error:"Resource not found"},404);
   return k23FileResponse(env,row,{"Content-Disposition":"attachment; filename=\"k23-resource\""});
