@@ -52,27 +52,6 @@ jobs:
           response="$(curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "$api")"
-          r2_api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets"
-          r2_status="$(curl --silent --show-error -o r2-response.json -w '%{http_code}' \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$r2_api")"
-          if [ "$r2_status" = "200" ]; then
-            bucket_exists="$(jq -r '.result.buckets[]? | select(.name == "k23-tsm-staging-files") | .name' r2-response.json | head -n 1)"
-            if [ -z "$bucket_exists" ]; then
-              create_status="$(curl --silent --show-error -o r2-create-response.json -w '%{http_code}' -X POST \
-                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-                -H "Content-Type: application/json" \
-                --data '{"name":"k23-tsm-staging-files"}' "$r2_api")"
-              if [ "$create_status" != "200" ]; then
-                echo "::error::R2 bucket creation failed (HTTP $create_status). Grant R2 Storage Read and Edit to the deployment token, then retry."
-                exit 1
-              fi
-            fi
-            echo "Dedicated staging R2 bucket is available."
-          else
-            echo "::error::R2 API permission check failed (HTTP $r2_status). Staging D1 and Worker were not changed. Grant R2 Storage Read and Edit to the Cloudflare deployment token."
-            cat r2-response.json
-            exit 1
-          fi
           database_id="$(printf '%s' "$response" | jq -r '.result[]? | select(.name == "k23-tsm-staging") | .uuid' | head -n 1)"
           if [ -z "$database_id" ]; then
             created="$(curl --fail-with-body --silent --show-error -X POST \
@@ -99,7 +78,6 @@ jobs:
             ['name = "kefitegna23-preparatory-school"', 'name = "kefitegna23-preparatory-school-staging"'],
             ['database_name = "kefitegna23-tms"', 'database_name = "k23-tsm-staging"'],
             ['database_id = "62ebea71-3ef5-4739-a02e-03636e9a05da"', `database_id = "${process.env.STAGING_DATABASE_ID}"`],
-            ['bucket_name = "k23-tsm-files"', 'bucket_name = "k23-tsm-staging-files"']
           ];
           let config = source;
           for (const [before, after] of replacements) {
@@ -115,8 +93,6 @@ jobs:
           NODE
           grep -q 'database_name = "k23-tsm-staging"' wrangler.staging.toml
           grep -q 'name = "kefitegna23-preparatory-school-staging"' wrangler.staging.toml
-          grep -q 'bucket_name = "k23-tsm-staging-files"' wrangler.staging.toml
-          ! grep -q 'bucket_name = "k23-tsm-files"' wrangler.staging.toml
           ! grep -q 'database_id = "62ebea71-3ef5-4739-a02e-03636e9a05da"' wrangler.staging.toml
 
       - name: Validate staging Worker bundle without deployment
