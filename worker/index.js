@@ -1,3 +1,44 @@
+import { PDFDocument, rgb } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+
+const K23_FILE_TYPES={
+ "application/pdf":{ext:"pdf",magic:b=>String.fromCharCode(...b.slice(0,5))==="%PDF-"},
+ "image/jpeg":{ext:"jpg",magic:b=>b[0]===255&&b[1]===216&&b[2]===255},
+ "image/png":{ext:"png",magic:b=>[137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v)},
+ "image/webp":{ext:"webp",magic:b=>String.fromCharCode(...b.slice(0,4))==="RIFF"&&String.fromCharCode(...b.slice(8,12))==="WEBP"}
+};
+async function inspectK23Upload(file){
+ if(!file||typeof file.arrayBuffer!=="function"||!Number.isInteger(file.size)||file.size<1||file.size>10*1024*1024)throw new Error("Each file must be 1 byte to 10 MB.");
+ const bytes=new Uint8Array(await file.arrayBuffer()),mime=Object.keys(K23_FILE_TYPES).find(type=>K23_FILE_TYPES[type].magic(bytes));
+ if(!mime)throw new Error("Only verified PDF, JPEG, PNG and WebP files are accepted.");
+ const hash=hex(await crypto.subtle.digest("SHA-256",bytes)),name=String(file.name||"document").normalize("NFKC").replace(/[^A-Za-z0-9._-]+/g,"-").slice(0,100)||"document";
+ return {bytes,mime,hash,name,ext:K23_FILE_TYPES[mime].ext};
+}
+async function buildK23Pdf(env,report){
+ const fontResponse=await env.ASSETS.fetch(new Request("https://k23-assets.local/fonts/NotoSansEthiopic%5Bwdth%2Cwght%5D.ttf"));
+ if(!fontResponse.ok)throw new Error("The licensed Noto Sans Ethiopic font asset is not deployed yet.");
+ const fontBytes=new Uint8Array(await fontResponse.arrayBuffer());
+ const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
+ const font=await doc.embedFont(fontBytes,{subset:true});
+ const pageSize=[842,595],margin=36,tableWidth=pageSize[0]-margin*2;
+ const columns=report.columns.map(x=>String(x).slice(0,60)),rows=report.rows;
+ const colWidths=columns.map(()=>tableWidth/columns.length);
+ const fontSize=columns.length>6?7:columns.length>4?8:9,lineHeight=fontSize+3,pad=5;
+ let page=null,y=0,pageNo=0;
+ const newPage=()=>{page=doc.addPage(pageSize);pageNo++;page.drawText(String(report.title||"K23 School Report").slice(0,140),{x:margin,y:pageSize[1]-42,size:18,font,color:rgb(0.06,0.16,0.29)});page.drawText("Kefitegna23 Preparatory School · "+new Date().toISOString()+" · "+String(report.language||"en").toUpperCase(),{x:margin,y:pageSize[1]-60,size:8,font,color:rgb(0.32,0.38,0.45)});page.drawLine({start:{x:margin,y:pageSize[1]-70},end:{x:pageSize[0]-margin,y:pageSize[1]-70},thickness:1,color:rgb(0.75,0.62,0.32)});y=pageSize[1]-92;page.drawRectangle({x:margin,y:y-22,width:tableWidth,height:22,color:rgb(0.91,0.94,0.97)});let x=margin;columns.forEach((c,i)=>{page.drawText(c,{x:x+pad,y:y-15,size:fontSize,font,color:rgb(0.06,0.16,0.29),maxWidth:colWidths[i]-pad*2});x+=colWidths[i]});y-=22;};
+ const wrap=(value,maxWidth)=>{const words=String(value??"").slice(0,1000).split(/\s+/),lines=[];let line="";for(const word of words){let candidate=line?line+" "+word:word;if(font.widthOfTextAtSize(candidate,fontSize)>maxWidth&&line){lines.push(line);line=word}else line=candidate;}if(line)lines.push(line);return lines.length?lines:[""];};
+ newPage();
+ for(let ri=0;ri<rows.length;ri++){
+  const cells=columns.map((_,ci)=>wrap(rows[ri][ci],colWidths[ci]-pad*2));
+  const rowHeight=Math.max(22,...cells.map(a=>a.length*lineHeight+pad*2));
+  if(y-rowHeight<38)newPage();
+  if(ri%2===0)page.drawRectangle({x:margin,y:y-rowHeight,width:tableWidth,height:rowHeight,color:rgb(0.98,0.985,0.99)});
+  let x=margin;cells.forEach((lines,ci)=>{lines.forEach((line,li)=>page.drawText(line,{x:x+pad,y:y-pad-fontSize-li*lineHeight,size:fontSize,font,color:rgb(0.14,0.19,0.26),maxWidth:colWidths[ci]-pad*2}));x+=colWidths[ci]});
+  page.drawLine({start:{x:margin,y:y-rowHeight},end:{x:pageSize[0]-margin,y:y-rowHeight},thickness:0.35,color:rgb(0.85,0.88,0.91)});y-=rowHeight;
+ }
+ const bytes=await doc.save();return new Uint8Array(bytes);
+}
+
 const json=(d,s=200,h={})=>new Response(JSON.stringify(d),{status:s,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...h}});
 const uid=()=>crypto.randomUUID(), random=n=>crypto.getRandomValues(new Uint8Array(n)), hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const digest=async s=>hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
@@ -87,6 +128,12 @@ if(u.pathname==="/api/public/announcements"&&req.method==="GET"){
 if(u.pathname==="/api/public/events"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,venue,starts_at,ends_at FROM school_events WHERE status='published' AND ends_at>=? ORDER BY starts_at LIMIT 100").bind(Math.floor(Date.now()/1000)).all();return json({events:rows.results});
 }
+const resourceFile=u.pathname.match(/^\/api\/resources\/([^/]+)\/file$/);
+if(resourceFile&&req.method==="GET"){
+ if(!env.FILES)return json({error:"Secure file storage is unavailable."},503);
+ const row=await env.DB.prepare("SELECT storage_key,mime_type,file_size,visibility,status,review_status FROM resource_library WHERE id=?").bind(resourceFile[1]).first();if(!row||row.status!=="published"||row.review_status!=="approved"||(row.visibility==="staff"&&user.role!=="admin"&&user.role!=="teacher")||(row.visibility==="students"&&user.role==="student"&&row.visibility!=="students"))return json({error:"Resource not found"},404);
+ const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored resource is unavailable."},404);return new Response(object.body,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+}
 if(u.pathname==="/api/resources"&&req.method==="GET"){
  const resourceUser=await getUser(req,env);if(!resourceUser)return json({error:"Authentication required"},401);
  const rows=resourceUser.role==="admin"||resourceUser.role==="teacher"?await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND visibility IN ('public','students','staff') ORDER BY category,title_en LIMIT 200").all():await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,created_at FROM resource_library WHERE status='published' AND visibility IN ('public','students') ORDER BY category,title_en LIMIT 200").all();
@@ -94,6 +141,12 @@ if(u.pathname==="/api/resources"&&req.method==="GET"){
 }
 if(u.pathname==="/api/public/resources"&&req.method==="GET"){
  const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,created_at FROM resource_library WHERE status='published' AND visibility='public' ORDER BY category,title_en LIMIT 200").all();return json({resources:rows.results});
+}
+const publicResourceFile=u.pathname.match(/^\/api\/public\/resources\/([^/]+)\/file$/);
+if(publicResourceFile&&req.method==="GET"){
+ if(!env.FILES)return json({error:"Secure file storage is unavailable."},503);
+ const row=await env.DB.prepare("SELECT storage_key,mime_type,file_size FROM resource_library WHERE id=? AND status='published' AND review_status='approved' AND visibility='public'").bind(publicResourceFile[1]).first();if(!row)return json({error:"Resource not found"},404);
+ const object=await env.FILES.get(row.storage_key);if(!object)return json({error:"Stored resource is unavailable."},404);return new Response(object.body,{headers:{"Content-Type":row.mime_type,"Content-Length":String(row.file_size),"Content-Disposition":"attachment; filename=\"k23-resource\"","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff"}});
 }
 if(u.pathname==="/api/admissions/apply"&&req.method==="POST"){
  const bucket=await requestBucket("admission");if(!await publicRateLimit(bucket,5,86400))return json({error:"Daily application limit reached. Contact the school office for help."},429);
@@ -109,6 +162,20 @@ if(u.pathname==="/api/admissions/status"&&req.method==="POST"){
  const b=await body(req);if(!b?.application_no||!b?.access_code)return json({error:"Application number and access code are required."},400);
  const row=await env.DB.prepare("SELECT application_no,applicant_name,applied_grade,stream,status,reviewer_note,created_at,updated_at FROM admission_applications WHERE application_no=? AND access_code_hash=?").bind(String(b.application_no).trim().toUpperCase(),await digest(String(b.access_code).trim().toUpperCase())).first();
  if(!row)return json({error:"Application not found or access code is incorrect."},404);return json({application:row});
+}
+const admissionUpload=u.pathname.match(/^\/api\/admissions\/([^/]+)\/documents$/);
+if(admissionUpload&&req.method==="POST"){
+ const bucket=await requestBucket("admission-document-upload");if(!await publicRateLimit(bucket,20,3600))return json({error:"Too many document uploads. Try again later."},429);
+ if(!env.FILES)return json({error:"Secure document storage is not configured yet."},503);
+ const form=await req.formData(),applicationNo=decodeURIComponent(admissionUpload[1]).toUpperCase(),code=String(form.get("access_code")||"").trim().toUpperCase(),file=form.get("file"),kind=String(form.get("document_type")||"other");
+ if(!code||!file||!["identity","transcript","other"].includes(kind))return json({error:"Application access code, document type and file are required."},400);
+ const app=await env.DB.prepare("SELECT id FROM admission_applications WHERE application_no=? AND access_code_hash=?").bind(applicationNo,await digest(code)).first();if(!app)return json({error:"Application not found or access code is incorrect."},404);
+ const count=await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(file_size),0) AS bytes FROM admission_documents WHERE application_id=?").bind(app.id).first();if(count.n>=5||count.bytes+file.size>20*1024*1024)return json({error:"Maximum five documents and 20 MB total per application."},413);
+ let checked;try{checked=await inspectK23Upload(file)}catch(e){return json({error:e.message},400)}
+ const id=uid(),now=Math.floor(Date.now()/1000),key="admissions/"+app.id+"/"+id+"."+checked.ext;
+ await env.FILES.put(key,checked.bytes,{httpMetadata:{contentType:checked.mime,cacheControl:"private, no-store"},customMetadata:{sha256:checked.hash,review:"pending"}});
+ try{await env.DB.prepare("INSERT INTO admission_documents(id,application_id,document_type,storage_key,original_filename,mime_type,file_size,sha256,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,app.id,kind,key,checked.name,checked.mime,checked.bytes.length,checked.hash,"pending",now).run()}catch(e){await env.FILES.delete(key);throw e}
+ return json({uploaded:true,document_id:id,review_status:"pending"},201);
 }
 if(u.pathname==="/api/helpdesk/tickets"&&req.method==="POST"){
  const bucket=await requestBucket("helpdesk");if(!await publicRateLimit(bucket,6,3600))return json({error:"Too many ticket requests. Try again later."},429);
@@ -150,6 +217,20 @@ const user=await getUser(req,env);if(u.pathname==="/api/auth/me"&&req.method==="
 
 /* Staff-only admission review, CMS publishing, guardian linking and helpdesk triage. */
 const canManageSchoolNow=user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
+if(u.pathname==="/api/admin/admissions"&&req.method==="GET"&&false)return json({});
+const admissionDocs=u.pathname.match(/^\/api\/admin\/admissions\/([^/]+)\/documents(?:\/([^/]+))?$/);
+if(admissionDocs&&req.method==="GET"){
+ if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Admission reviewer access required"},403);
+ const application=await env.DB.prepare("SELECT id FROM admission_applications WHERE id=?").bind(admissionDocs[1]).first();if(!application)return json({error:"Application not found"},404);
+ if(admissionDocs[2]){if(!env.FILES)return json({error:"Secure document storage is unavailable."},503);const d=await env.DB.prepare("SELECT storage_key,original_filename,mime_type,file_size,review_status FROM admission_documents WHERE id=? AND application_id=?").bind(admissionDocs[2],application.id).first();if(!d)return json({error:"Document not found"},404);const object=await env.FILES.get(d.storage_key);if(!object)return json({error:"Stored document is unavailable."},404);return new Response(object.body,{headers:{"Content-Type":d.mime_type,"Content-Length":String(d.file_size),"Content-Disposition":"attachment; filename=\""+d.original_filename.replace(/[^A-Za-z0-9._-]/g,"_")+"\"","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}})}
+ const rows=await env.DB.prepare("SELECT id,document_type,original_filename,mime_type,file_size,sha256,review_status,created_at FROM admission_documents WHERE application_id=? ORDER BY created_at").bind(application.id).all();return json({documents:rows.results});
+}
+const admissionDocReview=u.pathname.match(/^\/api\/admin\/admission-documents\/([^/]+)$/);
+if(admissionDocReview&&req.method==="PATCH"){
+ if(!canManageSchoolNow)return json({error:"School document reviewer access required"},403);
+ const b=await body(req);if(!["approved","rejected","pending"].includes(b?.review_status))return json({error:"Invalid document review state"},400);
+ const r=await env.DB.prepare("UPDATE admission_documents SET review_status=?,reviewed_by=?,reviewed_at=? WHERE id=?").bind(b.review_status,user.id,Math.floor(Date.now()/1000),admissionDocReview[1]).run();if(!r.meta.changes)return json({error:"Document not found"},404);await audit(env,user,"admission_document_reviewed",admissionDocReview[1]);return json({updated:true});
+}
 if(u.pathname==="/api/admin/admissions"&&req.method==="GET"){
  if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Admission reviewer access required"},403);
  const status=u.searchParams.get("status"),rows=status?await env.DB.prepare("SELECT id,application_no,applicant_name,applicant_phone,applicant_email,applied_grade,stream,previous_school,guardian_name,guardian_phone,status,reviewer_note,created_at,updated_at FROM admission_applications WHERE status=? ORDER BY created_at DESC LIMIT 500").bind(status).all():await env.DB.prepare("SELECT id,application_no,applicant_name,applicant_phone,applicant_email,applied_grade,stream,previous_school,guardian_name,guardian_phone,status,reviewer_note,created_at,updated_at FROM admission_applications ORDER BY created_at DESC LIMIT 500").all();return json({applications:rows.results});
@@ -162,6 +243,28 @@ if(admissionReview&&req.method==="POST"){
  const note=String(b.note||"").trim().slice(0,2000),now=Math.floor(Date.now()/1000);
  const r=await env.DB.prepare("UPDATE admission_applications SET status=?,reviewer_note=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=?").bind(b.status,note,user.id,now,now,admissionReview[1]).run();
  if(!r.meta.changes)return json({error:"Application not found"},404);await audit(env,user,"admission_status_changed",admissionReview[1]);return json({updated:true,status:b.status});
+}
+if(u.pathname==="/api/admin/resources"&&req.method==="GET"){
+ if(!canManageSchoolNow)return json({error:"School resource management access required"},403);
+ const rows=await env.DB.prepare("SELECT id,title_en,title_om,title_am,description_en,description_om,description_am,category,mime_type,file_size,visibility,status,review_status,created_at FROM resource_library ORDER BY created_at DESC LIMIT 300").all();return json({resources:rows.results});
+}
+if(u.pathname==="/api/admin/resources"&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"School resource management access required"},403);
+ if(!env.FILES)return json({error:"Secure document storage is not configured yet."},503);
+ const f=await req.formData(),file=f.get("file"),title=String(f.get("title_en")||"").trim(),category=String(f.get("category")||"other"),visibility=String(f.get("visibility")||"public");
+ if(title.length<2||title.length>180||!["policy","publication","curriculum","form","report","library","other"].includes(category)||!["public","students","staff"].includes(visibility))return json({error:"Provide a valid title, category and visibility."},400);
+ let checked;try{checked=await inspectK23Upload(file)}catch(e){return json({error:e.message},400)}
+ const id=uid(),now=Math.floor(Date.now()/1000),key="resources/"+id+"."+checked.ext;
+ await env.FILES.put(key,checked.bytes,{httpMetadata:{contentType:checked.mime,cacheControl:"private, no-store"},customMetadata:{sha256:checked.hash,review:"pending"}});
+ try{await env.DB.prepare("INSERT INTO resource_library(id,title_en,title_om,title_am,description_en,description_om,description_am,category,storage_key,mime_type,file_size,visibility,status,uploaded_by,created_at,review_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,title,String(f.get("title_om")||"").slice(0,180),String(f.get("title_am")||"").slice(0,180),String(f.get("description_en")||"").slice(0,2000),String(f.get("description_om")||"").slice(0,2000),String(f.get("description_am")||"").slice(0,2000),category,key,checked.mime,checked.bytes.length,visibility,"draft",user.id,now,"pending").run()}catch(e){await env.FILES.delete(key);throw e}
+ await audit(env,user,"resource_uploaded",id);return json({uploaded:true,id,review_status:"pending",status:"draft"},201);
+}
+const resourceReview=u.pathname.match(/^\/api\/admin\/resources\/([^/]+)$/);
+if(resourceReview&&req.method==="PATCH"){
+ if(!canManageSchoolNow)return json({error:"School resource reviewer access required"},403);
+ const b=await body(req),old=await env.DB.prepare("SELECT id,review_status,status FROM resource_library WHERE id=?").bind(resourceReview[1]).first();if(!old)return json({error:"Resource not found"},404);
+ const review=b?.review_status??old.review_status,status=b?.status??old.status;if(!["pending","approved","rejected"].includes(review)||!["draft","published","archived"].includes(status)||(status==="published"&&review!=="approved"))return json({error:"Only manually approved files may be published."},400);
+ await env.DB.prepare("UPDATE resource_library SET review_status=?,status=? WHERE id=?").bind(review,status,old.id).run();await audit(env,user,"resource_review_updated",old.id);return json({updated:true,review_status:review,status});
 }
 if(u.pathname==="/api/admin/announcements"&&req.method==="GET"){
  if(!canManageSchoolNow)return json({error:"School CMS access required"},403);
