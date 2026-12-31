@@ -51,3 +51,6 @@
 
 /* WCAG AA: darken gold eyebrow text on light public sections; retain gold on dark hero. */
 .section .eyebrow{color:#805b13}
+
+/* WCAG AA: readable status copy on the light calendar and news surfaces. */
+#calendar .notice-status p,#news .notice-status p{color:#334155}
