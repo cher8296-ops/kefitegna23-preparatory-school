@@ -50,7 +50,28 @@ function translatePage(){const walker=document.createTreeWalker(document.body,No
 $("lang").onclick=()=>{language=language==="en"?"om":language==="om"?"am":"en";$("lang").textContent=language==="en"?"Afaan Oromoo":language==="om"?"አማርኛ":"English";translatePage()};
 $("loginForm").onsubmit=async e=>{e.preventDefault();$("loginMessage").textContent="Signing in…";try{me=(await api("/auth/login",{method:"POST",body:JSON.stringify({username:$("username").value.trim(),password:$("password").value})})).user;await dashboard()}catch(x){$("loginMessage").textContent=x.message}};
 $("logout").onclick=async()=>{try{await api("/auth/logout",{method:"POST",body:"{}"})}catch{}me=null;$("logout").classList.add("hidden");view("loginView")};
-async function dashboard(){view("dashboard");$("logout").classList.remove("hidden");const roleSelect=$("userForm").elements.role;const teacherOption=[...roleSelect.options].find(o=>o.value==="teacher");if(me.role==="teacher"){if(teacherOption)teacherOption.disabled=true;roleSelect.value="student";$("userForm").querySelector("h3").textContent="Create student account"}else{if(teacherOption)teacherOption.disabled=false;$("userForm").querySelector("h3").textContent="Create student or teacher"}$("welcome").textContent="Welcome, "+me.full_name;$("profile").textContent=[me.username,me.role,me.grade&&("Grade "+me.grade),me.section&&("Section "+me.section)].filter(Boolean).join(" · ");$("staffTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));await exams();await results();$("analyticsTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));operationsPanel?.classList.toggle("hidden",me.role!=="admin");try{const access=await api("/operations/access");canManageSchoolUI=access.is_admin||access.roles.some(r=>r.role_code==="portal_manager"&&r.scope_type==="school");$("staffTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role)&&!canManageSchoolUI);const canOperate=access.is_admin||access.roles.some(r=>["proctor","test_center_coordinator","supervisor","technology_monitor"].includes(r.role_code));$("operationsTab").classList.toggle("hidden",!canOperate)}catch{$("operationsTab").classList.add("hidden")}if(me.role==="admin"){loadRoleAssignments();loadVenues()}}
+async function dashboard(){view("dashboard");$("logout").classList.remove("hidden");const roleSelect=$("userForm").elements.role;const teacherOption=[...roleSelect.options].find(o=>o.value==="teacher");if(me.role==="teacher"){if(teacherOption)teacherOption.disabled=true;roleSelect.value="student";$("userForm").querySelector("h3").textContent="Create student account"}else{if(teacherOption)teacherOption.disabled=false;$("userForm").querySelector("h3").textContent="Create student or teacher"}$("welcome").textContent="Welcome, "+me.full_name;$("profile").textContent=[me.username,me.role,me.grade&&("Grade "+me.grade),me.section&&("Section "+me.section)].filter(Boolean).join(" · ");$("staffTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));await exams();await results();await loadStudentCertificates();$("analyticsTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role));operationsPanel?.classList.toggle("hidden",me.role!=="admin");try{const access=await api("/operations/access");canManageSchoolUI=access.is_admin||access.roles.some(r=>r.role_code==="portal_manager"&&r.scope_type==="school");$("staffTab").classList.toggle("hidden",!["admin","teacher"].includes(me.role)&&!canManageSchoolUI);const canOperate=access.is_admin||access.roles.some(r=>["proctor","test_center_coordinator","supervisor","technology_monitor"].includes(r.role_code));$("operationsTab").classList.toggle("hidden",!canOperate)}catch{$("operationsTab").classList.add("hidden")}if(me.role==="admin"){loadRoleAssignments();loadVenues()}}
+async function loadStudentCertificates(){
+ const box=$("studentCertificateList");if(!box||me?.role!=="student")return;
+ box.textContent="Loading certificate requests…";
+ try{
+  const d=await api("/certificates/requests");box.replaceChildren();
+  if(!d.requests?.length){box.textContent="No certificate requests yet.";return;}
+  for(const item of d.requests){
+   const card=document.createElement("article");card.className="exam-card";
+   const title=document.createElement("strong");title.textContent=item.certificate_type.replaceAll("_"," ")+" · "+item.status;card.append(title);
+   const purpose=document.createElement("p");purpose.textContent=item.purpose;card.append(purpose);
+   if(item.registrar_note){const note=document.createElement("p");note.textContent="Registrar: "+item.registrar_note;card.append(note)}
+   if(item.certificate_no){const cert=document.createElement("p");cert.textContent="Certificate number: "+item.certificate_no+" · Verification code: "+item.verification_code;card.append(cert)}
+   box.append(card);
+  }
+ }catch(error){box.textContent=error.message}
+}
+$("certificateRequestForm")?.addEventListener("submit",async e=>{
+ e.preventDefault();const msg=$("certificateRequestMsg");msg.textContent="Submitting…";
+ try{await api("/certificates/requests",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});msg.textContent="Certificate request submitted for registrar review.";e.currentTarget.reset();await loadStudentCertificates()}
+ catch(error){msg.textContent=error.message}
+});
 $("refresh").onclick=exams;
 let availableExams=[];
 async function exams(){
