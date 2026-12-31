@@ -269,7 +269,7 @@ const canManageSchoolNow=user.role==="admin"||await hasAssignedRole(env,user,"po
 /* Registrar review, issue and revocation controls. */
 if(u.pathname==="/api/admin/certificates/requests"&&req.method==="GET"){
  if(!canManageSchoolNow)return json({error:"Registrar access required"},403);
- const rows=await env.DB.prepare("SELECT r.*,u.username,u.full_name,u.email FROM certificate_requests r JOIN users u ON u.id=r.student_id ORDER BY CASE r.status WHEN 'submitted' THEN 0 WHEN 'under_review' THEN 1 ELSE 2 END,r.created_at LIMIT 500").all();
+ const rows=await env.DB.prepare("SELECT r.*,u.username,u.full_name,u.email,c.id AS issued_id,c.certificate_no,c.verification_code,c.issued_at,c.revoked_at FROM certificate_requests r JOIN users u ON u.id=r.student_id LEFT JOIN issued_certificates c ON c.request_id=r.id ORDER BY CASE r.status WHEN 'submitted' THEN 0 WHEN 'under_review' THEN 1 ELSE 2 END,r.created_at LIMIT 500").all();
  return json({requests:rows.results});
 }
 const certificateReview=u.pathname.match(/^\/api\/admin\/certificates\/requests\/([^/]+)$/);
