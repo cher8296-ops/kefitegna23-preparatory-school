@@ -69,4 +69,4 @@ assert.match(portal, /examBackgroundFields/);
 assert.match(portal, /examAccessCode/);
 assert.equal((html.match(/name="session_unlock_required"/g)||[]).length,1);
 assert.equal((html.match(/name="background_information_required"/g)||[]).length,1);
-assert.match(js, /opsAccessCodeStatus/);
+assert.match(portal, /opsAccessCodeStatus/);
