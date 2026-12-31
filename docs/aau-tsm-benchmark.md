@@ -150,3 +150,20 @@ The current feature branch now includes the following original K23 workflows, in
 **Current automated verification:** GitHub Actions run [52924877722](https://github.com/cher8296-ops/kefitegna23-preparatory-school/actions/runs/52924877722) passed JavaScript syntax checks, all repository source-contract tests, whitespace validation, clean SQLite migration application and foreign-key checks on commit `8ff45e072938190d48b5cf4276a373be375b26b5`. This does not prove browser-level E2E, concurrency, penetration testing or live staging operation.
 
 **Still release-blocking:** browser E2E for monitor assignment and candidate journeys; negative scope/role tests; independent review of OTP delivery and operational handling; verify pause/close behavior against active attempts; mobile/screen-reader testing; server-side PDF with Ethiopic fonts; admissions, CMS/news/events, resources/document library, helpdesk, parent/guardian and certificate workflows; restore drill; and staged 300/550/1000-user load tests. The staging deployment last verified in the project history predates this feature-branch commit. Production deployment and PR merge have not been performed.
+
+
+### K23 public admissions, CMS, helpdesk and guardian portal — implementation status
+
+The feature branch now includes original K23 components based on public AAU portal patterns:
+- Public trilingual announcement, event and resource-list APIs and website render areas.
+- Public Grade 11/12 application submission with an application number and one-time access code; status lookup requires both values. Access codes are stored as digests.
+- Staff admission queue and review-state workflow.
+- Trilingual announcement editor, event publishing, and public feed.
+- Public support ticket creation and tracking code; staff queue and status/priority updates.
+- Separate guardian accounts and sessions, school-verified student/guardian linking with consent flags, a guardian page, and permission-gated attendance/released-results views.
+- Public request throttling uses an atomic D1 upsert; guardian login is throttled. Student/staff-only resource metadata is not exposed through the public resource route.
+- New migration `0014_public_admissions_cms_guardians_helpdesk.sql`.
+
+**Verification:** GitHub Actions run [52928254727](https://github.com/cher8296-ops/kefitegna23-preparatory-school/actions/runs/52928254727) passed syntax, source tests, whitespace and all SQLite migrations at commit `8d81742bd3e3acfa6991b4e04375fb0b5c29e484`. The guardian page and public nav link were added after that commit, and need a new CI pass.
+
+**Not complete / release blockers:** admission document binary uploads and malware scanning (no storage binding is configured); resource upload/download and staff resource management; authenticated guardian account recovery and multi-ward linking UI; guardian consent/legal review; full CRUD for CMS events/pages/resources; Ethiopian-calendar date picker; real browser E2E; server-side PDF with Ethiopic font embedding; restore drill; staging 300/550/1000-user load tests; accessibility/mobile and security review. Existing XLSX generation/import and browser print-to-PDF are not equivalent to a tested native server PDF pipeline. No production deployment or PR merge has been performed.
