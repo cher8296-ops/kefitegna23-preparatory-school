@@ -43,3 +43,11 @@ assert.match(worker, /await reserveK23File\(env,id,checked\.bytes\.length,now\)/
 assert.match(worker, /K23_FILE_STORAGE_LIMIT=400\*1024\*1024/);
 assert.doesNotMatch(worker, /k23StorageCapacity/, "Legacy non-atomic capacity checks must be removed");
 assert.doesNotMatch(staging, /r2\/buckets/, "Staging provisioning must not require R2 API permissions");
+
+const publicCss = readFileSync("public/styles.css", "utf8");
+const portalCss = readFileSync("public/portal.css", "utf8");
+assert.match(publicCss, /#admissions\.notice\{display:grid/);
+assert.match(publicCss, /#admissions \.public-service-form label/);
+assert.match(publicCss, /#admissions #admissionStatusForm \.button-outline/);
+assert.match(portalCss, /\.exam-login-card\{height:auto;min-height:0;overflow:visible\}/);
+assert.match(portalCss, /@media\(max-height:700px\)/);
