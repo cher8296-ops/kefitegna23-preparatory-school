@@ -237,10 +237,75 @@ if(u.pathname.startsWith("/api/guardian/")){
  }
  return json({error:"Guardian endpoint not found"},404);
 }
+/* Public certificate verification reveals only minimum authenticity metadata. */
+if(u.pathname==="/api/certificates/verify"&&req.method==="POST"){
+ const bucket=await requestBucket("certificate-verify");if(!await publicRateLimit(bucket,20,3600))return json({error:"Too many verification requests. Try again later."},429);
+ const b=await body(req),code=String(b?.verification_code||"").trim().toUpperCase();
+ if(!/^[A-F0-9]{16,32}$/.test(code))return json({error:"Enter a valid certificate verification code."},400);
+ const row=await env.DB.prepare("SELECT c.certificate_no,c.certificate_type,c.issued_at,c.revoked_at,u.full_name FROM issued_certificates c JOIN users u ON u.id=c.student_id WHERE c.verification_code=?").bind(code).first();
+ if(!row)return json({valid:false,status:"not_found"},404);
+ return json({valid:!row.revoked_at,status:row.revoked_at?"revoked":"valid",certificate_no:row.certificate_no,certificate_type:row.certificate_type,issued_at:row.issued_at,student_name:row.full_name});
+}
 const user=await getUser(req,env);if(u.pathname==="/api/auth/me"&&req.method==="GET")return user?json({user}):json({error:"Authentication required"},401);if(!user)return json({error:"Authentication required"},401);
 
+/* Student certificate request workflow. */
+if(u.pathname==="/api/certificates/requests"&&req.method==="GET"){
+ if(user.role!=="student")return json({error:"Student access required"},403);
+ const rows=await env.DB.prepare("SELECT r.id,r.certificate_type,r.purpose,r.status,r.student_note,r.registrar_note,r.created_at,r.updated_at,c.certificate_no,c.verification_code,c.issued_at,c.revoked_at FROM certificate_requests r LEFT JOIN issued_certificates c ON c.request_id=r.id WHERE r.student_id=? ORDER BY r.created_at DESC LIMIT 50").bind(user.id).all();
+ return json({requests:rows.results});
+}
+if(u.pathname==="/api/certificates/requests"&&req.method==="POST"){
+ if(user.role!=="student")return json({error:"Student access required"},403);
+ const b=await body(req),type=String(b?.certificate_type||""),purpose=String(b?.purpose||"").trim(),note=String(b?.student_note||"").trim();
+ if(!["enrolment","completion","transcript","good_standing","other"].includes(type)||purpose.length<5||purpose.length>1000||note.length>1000)return json({error:"Choose a valid certificate type and provide a purpose (5–1000 characters)."},400);
+ const duplicate=await env.DB.prepare("SELECT id FROM certificate_requests WHERE student_id=? AND certificate_type=? AND status IN ('submitted','under_review','approved') LIMIT 1").bind(user.id,type).first();
+ if(duplicate)return json({error:"A request of this type is already being processed."},409);
+ const id=uid(),now=Math.floor(Date.now()/1000);
+ await env.DB.prepare("INSERT INTO certificate_requests(id,student_id,certificate_type,purpose,student_note,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").bind(id,user.id,type,purpose,note,now,now).run();
+ await audit(env,user,"certificate_requested",id);return json({created:true,id,status:"submitted"},201);
+}
 /* Staff-only admission review, CMS publishing, guardian linking and helpdesk triage. */
 const canManageSchoolNow=user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
+/* Registrar review, issue and revocation controls. */
+if(u.pathname==="/api/admin/certificates/requests"&&req.method==="GET"){
+ if(!canManageSchoolNow)return json({error:"Registrar access required"},403);
+ const rows=await env.DB.prepare("SELECT r.*,u.username,u.full_name,u.email FROM certificate_requests r JOIN users u ON u.id=r.student_id ORDER BY CASE r.status WHEN 'submitted' THEN 0 WHEN 'under_review' THEN 1 ELSE 2 END,r.created_at LIMIT 500").all();
+ return json({requests:rows.results});
+}
+const certificateReview=u.pathname.match(/^\/api\/admin\/certificates\/requests\/([^/]+)$/);
+if(certificateReview&&req.method==="PATCH"){
+ if(!canManageSchoolNow)return json({error:"Registrar access required"},403);
+ const b=await body(req),status=String(b?.status||""),note=String(b?.registrar_note||"").trim().slice(0,2000);
+ if(!["under_review","approved","rejected"].includes(status))return json({error:"Choose under_review, approved or rejected."},400);
+ const old=await env.DB.prepare("SELECT id,status FROM certificate_requests WHERE id=?").bind(certificateReview[1]).first();
+ if(!old)return json({error:"Certificate request not found"},404);
+ if(["issued","rejected"].includes(old.status))return json({error:"This request is already finalized."},409);
+ const now=Math.floor(Date.now()/1000);
+ await env.DB.prepare("UPDATE certificate_requests SET status=?,registrar_note=?,reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=?").bind(status,note,user.id,now,now,old.id).run();
+ await audit(env,user,"certificate_request_reviewed",old.id);return json({updated:true,status});
+}
+const certificateIssue=u.pathname.match(/^\/api\/admin\/certificates\/requests\/([^/]+)\/issue$/);
+if(certificateIssue&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"Registrar approval required"},403);
+ const request=await env.DB.prepare("SELECT * FROM certificate_requests WHERE id=?").bind(certificateIssue[1]).first();
+ if(!request)return json({error:"Certificate request not found"},404);
+ if(request.status!=="approved")return json({error:"Only registrar-approved requests can be issued."},409);
+ const existing=await env.DB.prepare("SELECT certificate_no,verification_code FROM issued_certificates WHERE request_id=?").bind(request.id).first();
+ if(existing)return json({issued:true,...existing},200);
+ const now=Math.floor(Date.now()/1000),certificateNo="K23-CERT-"+new Date().getUTCFullYear()+"-"+hex(random(6)).toUpperCase(),verificationCode=hex(random(12)).toUpperCase(),id=uid();
+ await env.DB.prepare("INSERT INTO issued_certificates(id,request_id,student_id,certificate_no,verification_code,certificate_type,issued_by,issued_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,request.id,request.student_id,certificateNo,verificationCode,request.certificate_type,user.id,now).run();
+ await env.DB.prepare("UPDATE certificate_requests SET status='issued',reviewed_by=?,reviewed_at=?,updated_at=? WHERE id=? AND status='approved'").bind(user.id,now,now,request.id).run();
+ await audit(env,user,"certificate_issued",id);return json({issued:true,certificate_no:certificateNo,verification_code:verificationCode,issued_at:now},201);
+}
+const certificateRevoke=u.pathname.match(/^\/api\/admin\/certificates\/issued\/([^/]+)\/revoke$/);
+if(certificateRevoke&&req.method==="POST"){
+ if(!canManageSchoolNow)return json({error:"Registrar access required"},403);
+ const b=await body(req),reason=String(b?.reason||"").trim();
+ if(reason.length<5||reason.length>1000)return json({error:"A revocation reason (5–1000 characters) is required."},400);
+ const now=Math.floor(Date.now()/1000),result=await env.DB.prepare("UPDATE issued_certificates SET revoked_at=?,revocation_reason=? WHERE id=? AND revoked_at IS NULL").bind(now,reason,certificateRevoke[1]).run();
+ if(!result.meta.changes)return json({error:"Certificate not found or already revoked."},404);
+ await audit(env,user,"certificate_revoked",certificateRevoke[1]);return json({revoked:true});
+}
 if(u.pathname==="/api/admin/reports/pdf"&&req.method==="POST"){
  if(!canManageSchoolNow&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Report export access required"},403);
  const size=Number(req.headers.get("Content-Length")||0);if(size>2*1024*1024)return json({error:"Report request exceeds 2 MB."},413);
