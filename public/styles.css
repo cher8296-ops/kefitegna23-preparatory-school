@@ -54,3 +54,8 @@
 
 /* WCAG AA: readable status copy on the light calendar and news surfaces. */
 #calendar .notice-status p,#news .notice-status p{color:#334155}
+
+
+/* WCAG AA: ensure compact feature numerals and light-surface actions meet 4.5:1 contrast. */
+.feature-number{color:#805b13}
+#publicTicketTrackForm .button-outline{background:#fff;color:#173d67;border:1px solid #173d67}
