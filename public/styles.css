@@ -48,3 +48,6 @@
 .faq-list summary:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:4px}
 .faq-support{text-align:center;margin:24px auto 0;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){.faq-list details *{scroll-behavior:auto}}
+
+/* WCAG AA: darken gold eyebrow text on light public sections; retain gold on dark hero. */
+.section .eyebrow{color:#805b13}
