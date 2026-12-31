@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 const worker=readFileSync("worker/index.js","utf8");
 const html=readFileSync("public/index.html","utf8");
 const app=readFileSync("public/app.js","utf8");
-const migration=readFileSync("migrations/0017_registrar_certificates.sql","utf8");
+const migration=readFileSync("migrations/0017_certificates_and_leadership.sql","utf8");
 
 for(const route of [
  "/api/certificates/verify",
@@ -22,10 +22,15 @@ assert.match(worker,/certificateReview=u\.pathname\.match/);
 assert.match(worker,/certificateIssue=u\.pathname\.match/);
 assert.match(worker,/certificateRevoke=u\.pathname\.match/);
 assert.match(worker,/api\/certificates\/verify/);
-assert.match(worker,/verification_code/);
+assert.match(worker,/verification_code_hash/);
+assert.match(worker,/student_note/);
+assert.match(worker,/reviewer_note/);
 assert.match(worker,/certificate_revoked/);
 assert.match(html,/id="certificates"/);
 assert.match(html,/certificateVerifyForm/);
+assert.match(html,/value="enrollment"/);
+assert.match(html,/value="academic_record"/);
+assert.match(html,/maxlength="500"/i);
 assert.match(app,/certificateVerifyForm/);
 
 // Public library is searchable and download links are generated only from approved public feed.
