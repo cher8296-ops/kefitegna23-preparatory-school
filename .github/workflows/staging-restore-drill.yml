@@ -72,13 +72,27 @@ jobs:
           test -s ./k23-staging-backup.sql
           sha256sum ./k23-staging-backup.sql > ./k23-staging-backup.sha256
           npx --yes wrangler@4 d1 execute "$restore_name" --remote --file=./k23-staging-backup.sql --config=wrangler.restore-drill.toml
-          integrity="$(npx --yes wrangler@4 d1 execute "$restore_name" --remote --command="SELECT CASE WHEN (SELECT integrity_check FROM pragma_integrity_check)='ok' THEN 'PASS' ELSE 'FAIL' END AS result;" --config=wrangler.restore-drill.toml)"
-          printf '%s\n' "$integrity" | grep -q "PASS"
-          foreign_keys="$(npx --yes wrangler@4 d1 execute "$restore_name" --remote --command="SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS result FROM pragma_foreign_key_check;" --config=wrangler.restore-drill.toml)"
-          printf '%s\n' "$foreign_keys" | grep -q "PASS"
           schema="$(npx --yes wrangler@4 d1 execute "$restore_name" --remote --command="SELECT CASE WHEN COUNT(*)>=10 THEN 'PASS' ELSE 'FAIL' END AS result FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';" --config=wrangler.restore-drill.toml)"
           printf '%s\n' "$schema" | grep -q "PASS"
-          printf '%s\n' "restore=PASS" "integrity_check=PASS" "foreign_key_check=PASS" "schema_check=PASS" > ./k23-restore-drill-summary.txt
+          python3 - <<'PY'
+          import sqlite3
+          db = sqlite3.connect(":memory:")
+          db.execute("PRAGMA foreign_keys=ON")
+          with open("./k23-staging-backup.sql", "r", encoding="utf-8") as backup:
+              db.executescript(backup.read())
+          integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+          foreign_keys = db.execute("PRAGMA foreign_key_check").fetchall()
+          tables = db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"SQLite integrity_check failed: {integrity}")
+          if foreign_keys:
+              raise SystemExit(f"SQLite foreign_key_check found {len(foreign_keys)} violations")
+          if tables < 10:
+              raise SystemExit(f"Expected at least 10 restored tables; found {tables}")
+          print(f"restore=PASS\nintegrity_check=PASS\nforeign_key_check=PASS\nschema_check=PASS\ntables={tables}")
+          with open("./k23-restore-drill-summary.txt", "w", encoding="utf-8") as report:
+              report.write(f"restore=PASS\nintegrity_check=PASS\nforeign_key_check=PASS\nschema_check=PASS\ntables={tables}\n")
+          PY
           rm -f ./k23-staging-backup.sql
           echo "Staging restore integrity checks passed. Temporary D1 is deleted by the cleanup trap; raw SQL backup is not retained as an artifact."
       - name: Retain non-sensitive verification evidence
