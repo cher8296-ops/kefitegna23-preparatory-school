@@ -208,6 +208,8 @@ async function start(id){
  $("confirmWindow").textContent=new Date(exam.opens_at*1000).toLocaleString()+" – "+new Date(exam.closes_at*1000).toLocaleString();
  $("confirmInstructions").textContent=instructions;
  $("confirmError").textContent="";
+ const bgFields=$("examBackgroundFields"),codeField=$("examAccessCodeField");bgFields.classList.toggle("hidden",!exam.background_information_required);codeField.classList.toggle("hidden",!exam.identity_check_required);$("examBackgroundLanguage").value="en";$("examTechnicalReady").checked=false;$("examDeclaration").checked=false;$("examAccessCode").value="";
+ const savedBg=exam.background_information_required?await api("/exams/"+encodeURIComponent(id)+"/background").catch(()=>null):null;if(savedBg?.submitted){$("examBackgroundLanguage").value=savedBg.response?.exam_language||"en";$("examTechnicalReady").checked=true;$("examDeclaration").checked=true;}
  if(typeof dialog.showModal!=="function"){$("examMessage").textContent="This browser does not support the secure confirmation dialog. Update your browser before starting.";return}
  const confirmed=await new Promise(resolve=>{
   const finish=value=>{dialog.removeEventListener("close",closed);resolve(value)};
@@ -219,8 +221,9 @@ async function start(id){
  });
  if(!confirmed)return;
  try{
+  if(exam.background_information_required)await api("/exams/"+encodeURIComponent(id)+"/background",{method:"POST",body:JSON.stringify({exam_language:$("examBackgroundLanguage").value,technical_ready:$("examTechnicalReady").checked,declaration:$("examDeclaration").checked})});
   await api("/exams/"+encodeURIComponent(id)+"/acknowledge",{method:"POST",body:"{}"});
-  current=await api("/exams/"+encodeURIComponent(id)+"/start",{method:"POST",body:"{}"});
+  current=await api("/exams/"+encodeURIComponent(id)+"/start",{method:"POST",body:JSON.stringify({access_code:$("examAccessCode").value.trim().toUpperCase()})});
   currentQuestionIndex=0;submitting=false;saveInFlight=false;saveQueued=false;
   $("examTitle").textContent=current.exam.title;
   $("examMeta").textContent=current.exam.subject+" · "+current.exam.duration_minutes+" minutes · Candidate: "+(me?.full_name||me?.username||"");
@@ -530,7 +533,7 @@ $("opsUnlockSession").onclick=()=>setSessionControl("unlock");$("opsPauseSession
 $("opsLoadCandidates").onclick=async()=>{
  const id=$("opsExamSelect").value;if(!id){$("opsCandidates").textContent="Choose an examination first.";return}
  try{const d=await api("/proctor/exams/"+encodeURIComponent(id)+"/candidates");$("opsCandidates").innerHTML=d.candidates.length?'<table><thead><tr><th>Candidate</th><th>Section</th><th>Attendance</th><th>Attempt</th><th>Check-in</th></tr></thead><tbody>'+d.candidates.map(c=>'<tr><td>'+esc(c.full_name)+'<small>'+esc(c.username)+'</small></td><td>'+esc(c.section||"—")+'</td><td>'+esc(c.attendance_status)+'</td><td>'+esc(c.attempt_status)+'</td><td><select data-check="'+esc(c.student_id)+'"><option value="present">Present</option><option value="absent">Absent</option><option value="identity_checked">Identity checked</option></select><button class="ghost" data-savecheck="'+esc(c.student_id)+'">Save</button></td></tr>').join("")+'</tbody></table>':"<p>No candidates in assigned scope.</p>";
- $("opsCandidates").querySelectorAll("[data-savecheck]").forEach(b=>b.onclick=async()=>{const st=$("opsCandidates").querySelector('[data-check="'+CSS.escape(b.dataset.savecheck)+'"]').value;try{await api("/proctor/exams/"+encodeURIComponent(id)+"/check-in",{method:"POST",body:JSON.stringify({student_id:b.dataset.savecheck,status:st})});await $("opsLoadCandidates").click()}catch(e){alert(e.message)}});
+ $("opsCandidates").querySelectorAll("[data-savecheck]").forEach(b=>b.onclick=async()=>{const st=$("opsCandidates").querySelector('[data-check="'+CSS.escape(b.dataset.savecheck)+'"]').value;try{const result=await api("/proctor/exams/"+encodeURIComponent(id)+"/check-in",{method:"POST",body:JSON.stringify({student_id:b.dataset.savecheck,status:st})});if(result.temporary_code){const code=document.createElement("strong");code.textContent=" One-time code: "+result.temporary_code+" (15 min)";b.closest("tr").lastElementChild.appendChild(code);}await $("opsLoadCandidates").click()}catch(e){alert(e.message)}});
  }catch(e){$("opsCandidates").textContent=e.message}
 };
 $("opsIncidentForm").onsubmit=async e=>{e.preventDefault();const exam=$("opsExamSelect").value;if(!exam){$("opsIncidentMsg").textContent="Choose an examination first.";return}const b=Object.fromEntries(new FormData(e.currentTarget));try{await api("/proctor/exams/"+encodeURIComponent(exam)+"/incidents",{method:"POST",body:JSON.stringify(b)});$("opsIncidentMsg").textContent="Incident recorded.";e.currentTarget.reset();await loadOperationalIncidents()}catch(x){$("opsIncidentMsg").textContent=x.message}};
