@@ -10,7 +10,6 @@ for(const route of [
  "/api/certificates/verify",
  "/api/certificates/requests",
  "/api/admin/certificates/requests",
- "/api/admin/certificates/requests/",
  "/issue",
  "/revoke"
 ]) assert.ok(worker.includes(route), "Missing certificate workflow route: "+route);
@@ -19,6 +18,9 @@ for(const table of ["certificate_requests","issued_certificates"])
  assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS "+table),"Missing certificate table: "+table);
 assert.match(migration,/UNIQUE/);
 assert.match(worker,/Only registrar-approved requests can be issued/);
+assert.match(worker,/certificateReview=u\.pathname\.match/);
+assert.match(worker,/certificateIssue=u\.pathname\.match/);
+assert.match(worker,/certificateRevoke=u\.pathname\.match/);
 assert.match(worker,/certificate_verify/);
 assert.match(worker,/verification_code/);
 assert.match(worker,/certificate_revoked/);
