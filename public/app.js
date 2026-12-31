@@ -6,11 +6,30 @@ let language="en";
 languageToggle.addEventListener("click",()=>{
   language=language==="en"?"om":language==="om"?"am":"en";
   document.documentElement.lang=language;
-  document.querySelectorAll("[data-en][data-om][data-am]").forEach(el=>{const value=el.dataset[language]||el.dataset.en;if(value!==undefined)el.textContent=value;});
+  document.querySelectorAll("[data-en][data-om][data-am]").forEach(el=>{const value=el.dataset[language]||el.dataset.en;if(value!==undefined){if(el.children.length===0)el.textContent=value;else{const textNode=Array.from(el.childNodes).find(n=>n.nodeType===Node.TEXT_NODE&&n.textContent.trim());if(textNode)textNode.textContent=value;}}});
   document.querySelectorAll("[data-label-en][data-label-om][data-label-am]").forEach(el=>el.setAttribute("aria-label",el.dataset["label-"+language]||el.dataset.labelEn));
   menuToggle.setAttribute("aria-expanded",String(mainNav.classList.contains("open")));
   languageToggle.textContent=language==="en"?"Afaan Oromoo":language==="om"?"አማርኛ":"English";
   loadPublicContent();
+const resourceSearch=$("resourceSearch");
+let cachedPublicResources=[];
+if(resourceSearch)resourceSearch.addEventListener("input",()=>{
+ const q=resourceSearch.value.trim().toLocaleLowerCase();
+ const filtered=cachedPublicResources.filter(x=>[publicField(x,"title"),publicField(x,"description"),x.category,x.mime_type].join(" ").toLocaleLowerCase().includes(q));
+ renderPublicResources(filtered);
+});
+function renderPublicResources(items){
+ const container=$("publicResources");if(!container)return;
+ const labels=publicContentText[language]||publicContentText.en;container.replaceChildren();
+ if(!items.length){container.append(publicNode("p",labels.resourcesEmpty,"content-empty"));return;}
+ for(const item of items){
+  const article=publicNode("article","","public-content-item");
+  article.append(publicNode("h4",publicField(item,"title")));
+  const description=publicField(item,"description");if(description)article.append(publicNode("p",description));
+  article.append(publicNode("small",[item.category,item.mime_type,Math.max(1,Math.ceil(Number(item.file_size||0)/1024))+" "+labels.bytes].filter(Boolean).join(" · ")));
+  const link=publicNode("a",labels.download,"service-link");link.href="/api/public/resources/"+encodeURIComponent(item.id)+"/file";link.setAttribute("download","");article.append(link);container.append(article);
+ }
+}
 });
 menuToggle.addEventListener("click",()=>{
   const opened=mainNav.classList.toggle("open");
@@ -77,6 +96,11 @@ async function loadPublicContent(){
  }
 }
 
+document.getElementById("certificateVerifyForm").onsubmit=async e=>{
+ e.preventDefault();const out=$("certificateVerifyResult");out.textContent="";
+ try{const d=await publicApi("/certificates/verify",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});out.textContent=d.valid?"VALID · "+d.certificate_no+" · "+d.certificate_type+" · "+d.student_name:"REVOKED";}
+ catch(x){out.textContent=x.message;}
+};
 document.getElementById("publicAdmissionForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),b=Object.fromEntries(f);b.consent=f.get("consent")==="on";try{const d=await publicApi("/admissions/apply",{method:"POST",body:JSON.stringify(b)});const files=Array.from(document.getElementById("admissionDocuments").files||[]);let uploaded=0;for(const file of files){const fd=new FormData();fd.set("access_code",d.access_code);fd.set("document_type",file.type==="application/pdf"?"transcript":"other");fd.set("file",file);const r=await fetch("/api/admissions/"+encodeURIComponent(d.application_no)+"/documents",{method:"POST",body:fd});const x=await r.json();if(!r.ok)throw Error(x.error||"Document upload failed");uploaded++} $("publicAdmissionMsg").textContent="Application received. Number: "+d.application_no+" · One-time access code: "+d.access_code+" · Documents uploaded: "+uploaded+". Save the code securely.";e.currentTarget.reset()}catch(x){$("publicAdmissionMsg").textContent=x.message}};
 document.getElementById("admissionStatusForm").onsubmit=async e=>{e.preventDefault();try{const d=await publicApi("/admissions/status",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});$("admissionStatusMsg").textContent="Status: "+d.application.status+" · Grade "+d.application.applied_grade+" · "+d.application.stream+" · "+(d.application.reviewer_note||"");}catch(x){$("admissionStatusMsg").textContent=x.message}};
 document.getElementById("publicHelpdeskForm").onsubmit=async e=>{e.preventDefault();try{const d=await publicApi("/helpdesk/tickets",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});$("publicHelpdeskMsg").textContent="Ticket: "+d.ticket_no+" · Tracking code: "+d.tracking_code+". Save both securely.";e.currentTarget.reset()}catch(x){$("publicHelpdeskMsg").textContent=x.message}};
