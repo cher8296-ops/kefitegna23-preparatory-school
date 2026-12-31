@@ -984,6 +984,18 @@ if(u.pathname==="/api/admin/appeal-history"&&req.method==="GET"){
  if(user.role!=="admin"&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Independent assessment reviewer access required"},403);
  const rows=await env.DB.prepare("SELECT h.*,a.student_id,u.full_name FROM exam_appeal_history h JOIN exam_appeals a ON a.id=h.appeal_id JOIN users u ON u.id=a.student_id ORDER BY h.changed_at DESC LIMIT 300").all();return json({history:rows.results});
 }
+if(u.pathname==="/api/admin/academic-reports"&&req.method==="GET"){
+ if(!["admin","teacher"].includes(user.role)&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Academic reporting access required"},403);
+ const schoolWide=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null);
+ const examFilter=schoolWide?"":" AND e.created_by=?";
+ const params=schoolWide?[]:[user.id];
+ const summary=schoolWide?await env.DB.prepare("SELECT SUM(CASE WHEN role='student' AND active=1 THEN 1 ELSE 0 END) students,SUM(CASE WHEN role='teacher' AND active=1 THEN 1 ELSE 0 END) teachers,COUNT(*) active_accounts FROM users WHERE active=1").first():await env.DB.prepare("SELECT COUNT(DISTINCT a.student_id) students,0 teachers,0 active_accounts FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE e.created_by=?").bind(user.id).first();
+ const classes=await env.DB.prepare("SELECT COALESCE(u.grade,'Unassigned') grade,COALESCE(u.section,'Unassigned') section,e.subject,COUNT(DISTINCT a.student_id) students,COUNT(a.id) attempts,SUM(CASE WHEN a.status='graded' THEN 1 ELSE 0 END) graded,ROUND(AVG(CASE WHEN a.status='graded' AND a.max_score>0 THEN a.score*100.0/a.max_score END),1) average_percent,ROUND(100.0*AVG(CASE WHEN a.status='graded' AND a.max_score>0 THEN CASE WHEN a.score*100.0/a.max_score>=COALESCE((SELECT pass_mark_percent FROM exam_blueprints WHERE id=(SELECT blueprint_id FROM exams WHERE id=e.id)),50) THEN 1.0 ELSE 0.0 END END),1) pass_rate FROM attempts a JOIN users u ON u.id=a.student_id JOIN exams e ON e.id=a.exam_id WHERE a.status IN ('graded','submitted')"+examFilter+" GROUP BY u.grade,u.section,e.subject ORDER BY u.grade,u.section,e.subject LIMIT 500").bind(...params).all();
+ const subjects=await env.DB.prepare("SELECT e.subject,COUNT(a.id) attempts,SUM(CASE WHEN a.status='graded' THEN 1 ELSE 0 END) graded,ROUND(AVG(CASE WHEN a.status='graded' AND a.max_score>0 THEN a.score*100.0/a.max_score END),1) average_percent FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status IN ('graded','submitted')"+examFilter+" GROUP BY e.subject ORDER BY e.subject LIMIT 200").bind(...params).all();
+ const attendance=schoolWide?await env.DB.prepare("SELECT attendance_date,COUNT(*) recorded,SUM(CASE WHEN status='present' THEN 1 ELSE 0 END) present,SUM(CASE WHEN status='absent' THEN 1 ELSE 0 END) absent,SUM(CASE WHEN status='late' THEN 1 ELSE 0 END) late,SUM(CASE WHEN status='excused' THEN 1 ELSE 0 END) excused FROM school_attendance GROUP BY attendance_date ORDER BY attendance_date DESC LIMIT 30").all():{results:[]};
+ await audit(env,user,"academic_reports_viewed",null);
+ return json({scope:schoolWide?"school":"teacher_exams",generated_at:Math.floor(Date.now()/1000),summary,classes:classes.results,subjects:subjects.results,attendance:attendance.results});
+}
 if(u.pathname==="/api/admin/analytics"&&req.method==="GET"){
  if(!["admin","teacher"].includes(user.role)&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Staff access required"},403);
  const admin=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null),cutoff=Math.floor(Date.now()/1000)-14*86400;
