@@ -22,10 +22,13 @@ assert.match(html, /href="\/portal"/, "Public site must link to the secure stude
 assert.match(html, /data-en="Research & library"[\s\S]*?data-om=/, "Research/library content must be trilingual");
 assert.match(html, /data-en="Admissions"[\s\S]*?data-om=[\s\S]*?data-am=/, "Admissions navigation must be trilingual");
 assert.match(html, /Academic calendar & important dates/, "Academic calendar section must be present");
-assert.match(html, /No examination date, holiday or deadline is published until approved/, "Calendar must not invent unapproved dates");
-assert.match(html, /Library hours, borrowing guidance/, "Library details must be published only when confirmed");
+assert.match(html, /only dates approved by school administration/, "Calendar must not invent unapproved dates");
+assert.match(html, /Browse approved public learning materials below/, "Library details must remain grounded in approved public resources");
 assert.match(app, /data-en\]\[data-om\]\[data-am/, "Language switcher must handle all three languages");
 assert.match(app, /document\.documentElement\.lang=language/, "Language switcher must update document language");
+assert.match(app, /Promise\.allSettled\(targets\.map/, "Public content sections must fail independently");
+assert.match(app, /public\/resources\/.*\/file/, "Public learning resources must expose secure download links");
+assert.match(app, /Africa\/Addis_Ababa/, "Published event times must use the school timezone");
 
 assert.match(html, /data-label-en="Open navigation"[\s\S]*?data-label-om=[\s\S]*?data-label-am=/, "Mobile navigation accessible label must be trilingual");
 assert.match(html, /<strong><span data-en="Every learner\."/ , "Translated hero motto must preserve its nested line break markup");
