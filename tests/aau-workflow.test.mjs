@@ -55,3 +55,18 @@ for (const route of [
 assert.match(loadTest, /\[300, 550, 1000\]/);
 assert.match(loadTest, /clearly named staging hostname/);
 assert.match(loadTest, /production targets are blocked/);
+
+ // AAU-described exam-day controls: scoped technology monitor, background declaration and single-use OTP.
+assert.match(worker, /technology_monitor/);
+assert.match(worker, /exam_session_controls/);
+assert.match(worker, /session_unlock_required/);
+assert.match(worker, /exam_background_responses/);
+assert.match(worker, /exam_access_codes/);
+assert.match(worker, /\[A-F0-9\]\{16\}/);
+assert.match(portal, /opsUnlockSession/);
+assert.match(portal, /opsAccessCodeStatus/);
+assert.match(portal, /examBackgroundFields/);
+assert.match(portal, /examAccessCode/);
+assert.equal((html.match(/name="session_unlock_required"/g)||[]).length,1);
+assert.equal((html.match(/name="background_information_required"/g)||[]).length,1);
+assert.match(js, /opsAccessCodeStatus/);
