@@ -112,7 +112,7 @@ The publicly readable admission form describes student and guardian identity/con
 - Preserve approved school content and operational processes (announcements, notice board, events, admission, publication/resource, educational statistics, legal/policy documents, gallery, support tickets and status) through an authorized export/migration plan.
 - Do not assume the current vendor's private database, APIs, source code, credentials, payment configuration or attachments are available for reuse.
 - Before retiring any existing system, export only records the school is authorized to control, reconcile counts and document retention; run a pilot and maintain a rollback plan.
-- Current public website labels the institution as a secondary school, while the requested K23 product identity is **Kefitegna23 Preparatory School**. K23's official name and content must follow school leadership's verified designation, not silently copy stale public wording.
+- The K23 public identity is **Kefitegna23 International School**. Keep this display name consistent across public pages, portal screens, generated reports and school-approved documents; preserve the K23 and K23 TMS product identifiers.
 - Public contact details and school photos should be reused only after the school confirms they remain current and authorizes republication.
 
 ### Additional K23 backlog derived from school-specific public modules
