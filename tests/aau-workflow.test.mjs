@@ -52,7 +52,7 @@ for (const route of [
 ]) assert.ok(worker.includes(route), `Missing school information workflow: ${route}`);
 
 // Load testing must never target production and supports the requested cohort sizes.
-assert.match(loadTest, /\[300, 550, 1000\]/);
+assert.match(loadTest, /\[100, 300, 500, 1000\]/);
 assert.match(loadTest, /clearly named staging hostname/);
 assert.match(loadTest, /production targets are blocked/);
 
