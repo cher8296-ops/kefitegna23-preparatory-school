@@ -10,7 +10,7 @@ const concurrency = Number(process.env.K23_LOAD_CONCURRENCY || 50);
 if (!base || !prefix || !password) {
   throw new Error("Set K23_LOAD_URL, K23_LOAD_PREFIX and K23_LOAD_PASSWORD.");
 }
-if (!Number.isInteger(users) || ![100, 300, 500, 1000].includes(users)) {
+if (!Number.isInteger(users) || ![100, 300, 550, 1000].includes(users)) {
   throw new Error("K23_LOAD_USERS must be 100, 300, 500 or 1000.");
 }
 if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 100) {
