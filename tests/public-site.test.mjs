@@ -80,3 +80,14 @@ for (const language of ["data-en=","data-om=","data-am="]) assert.ok(faq.split(l
 
 const styles = readFileSync("public/styles.css", "utf8");
 assert.ok(styles.includes(".section .eyebrow{color:#805b13}"), "Section eyebrow text must meet WCAG AA contrast on light backgrounds");
+
+const portalStyles = readFileSync("public/portal.css", "utf8");
+const guardianStyles = readFileSync("public/guardian.css", "utf8");
+for (const [name, css] of [["public site", styles], ["staff/student portal", portalStyles], ["guardian portal", guardianStyles]]) {
+  assert.ok(css.includes("--navy:#015484"), name + " must use the AAU institutional blue");
+  assert.ok(css.includes("--blue:#0b3f75") || css.includes("--navy2:#0b3f75"), name + " must use the AAU deep-blue support colour");
+  assert.ok(css.includes("--gold:#e3cca3"), name + " must use the restrained AAU gold accent");
+  assert.ok(css.includes("--aau-red:#ef4c54") || css.includes("border-bottom:3px solid var(--aau-red)"), name + " must retain the AAU red accent");
+}
+assert.match(portalStyles, /@media\(max-width:760px\)/, "Portal must retain mobile navigation and table layouts");
+assert.match(guardianStyles, /@media\(max-width:640px\)/, "Guardian portal must retain mobile layouts");
