@@ -1,6 +1,6 @@
-# Kefitegna23 Preparatory School
+# Kefitegna23 International School
 
-Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase digital Teaching & Learning Management System (TMS) for **Kefitegna23 Preparatory School**.
+Trilingual (English, Afaan Oromoo and Amharic) public website and a first-phase digital Teaching & Learning Management System (TMS) for **Kefitegna23 International School**.
 
 ## Project structure
 - `public/`: public website and student/staff portal assets
