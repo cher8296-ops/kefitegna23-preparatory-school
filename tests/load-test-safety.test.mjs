@@ -36,5 +36,14 @@ test("load test rejects unsupported cohort sizes before contacting the host", ()
     K23_LOAD_USERS: "200"
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /K23_LOAD_USERS must be 300, 550 or 1000/);
+  assert.match(result.stderr, /K23_LOAD_USERS must be 100, 300, 500 or 1000/);
+});
+
+test("load test accepts the requested 100 and 500 student cohort sizes", () => {
+  for (const size of ["100", "500"]) {
+    const result = runWith("https://k23-tsm-staging.example.workers.dev", { K23_LOAD_USERS: size });
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stderr, /K23_LOAD_USERS must be/);
+    assert.match(result.stderr, /Staging health check failed/);
+  }
 });
