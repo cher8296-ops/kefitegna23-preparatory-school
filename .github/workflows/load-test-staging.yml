@@ -8,7 +8,7 @@ on:
         required: true
         default: "300"
         type: choice
-        options: ["100", "300", "500", "1000"]
+        options: ["100", "300", "550", "1000"]
 
 permissions:
   contents: read
