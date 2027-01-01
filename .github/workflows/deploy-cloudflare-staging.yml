@@ -142,6 +142,14 @@ jobs:
           K23_E2E_URL: https://kefitegna23-preparatory-school-staging.cher8296.workers.dev
           K23_E2E_ADMIN_USERNAME: ${{ secrets.K23_E2E_ADMIN_USERNAME }}
           K23_E2E_ADMIN_PASSWORD: ${{ secrets.K23_E2E_ADMIN_PASSWORD }}
+          K23_E2E_STUDENT_USERNAME: ${{ secrets.K23_E2E_STUDENT_USERNAME }}
+          K23_E2E_STUDENT_PASSWORD: ${{ secrets.K23_E2E_STUDENT_PASSWORD }}
+          K23_E2E_TEACHER_USERNAME: ${{ secrets.K23_E2E_TEACHER_USERNAME }}
+          K23_E2E_TEACHER_PASSWORD: ${{ secrets.K23_E2E_TEACHER_PASSWORD }}
+          K23_E2E_PROCTOR_USERNAME: ${{ secrets.K23_E2E_PROCTOR_USERNAME }}
+          K23_E2E_PROCTOR_PASSWORD: ${{ secrets.K23_E2E_PROCTOR_PASSWORD }}
+          K23_E2E_GUARDIAN_USERNAME: ${{ secrets.K23_E2E_GUARDIAN_USERNAME }}
+          K23_E2E_GUARDIAN_PASSWORD: ${{ secrets.K23_E2E_GUARDIAN_PASSWORD }}
         run: npx playwright test
 
       - name: Upload staging browser evidence
