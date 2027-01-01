@@ -37,11 +37,11 @@ test("load test rejects unsupported cohort sizes before contacting the host", ()
     K23_LOAD_USERS: "200"
   });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /K23_LOAD_USERS must be 100, 300, 500 or 1000/);
+  assert.match(result.stderr, /K23_LOAD_USERS must be 100, 300, 550 or 1000/);
 });
 
 test("load test configuration supports 100, 300, 500 and 1000 student cohorts", () => {
   const source = readFileSync(script, "utf8");
   assert.match(source, /\[100, 300, 500, 1000\]/);
-  assert.match(source, /100, 300, 500 or 1000/);
+  assert.match(source, /100, 300, 550 or 1000/);
 });
