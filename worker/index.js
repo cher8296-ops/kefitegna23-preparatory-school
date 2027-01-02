@@ -107,6 +107,13 @@ async function hasAssignedRole(env,user,role,scopeType="school",scopeId=null){
 async function canManageExams(env,user){
  return ["admin","teacher"].includes(user.role)||await hasAssignedRole(env,user,"test_admin","school",null);
 }
+async function canDevelopQuestions(env,user){
+ if(["admin","teacher"].includes(user.role))return true;
+ if(await hasAssignedRole(env,user,"test_developer","school",null))return true;
+ if(user.grade&&await hasAssignedRole(env,user,"test_developer","grade",user.grade))return true;
+ if(user.grade&&user.section&&await hasAssignedRole(env,user,"test_developer","section",user.grade+":"+user.section))return true;
+ return false;
+}
 async function canManageUsers(env,user){
  return user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
 }
@@ -769,11 +776,12 @@ if(u.pathname==="/api/transcript"&&req.method==="GET"){
 if(u.pathname==="/api/admin/users"&&req.method==="POST"){if(!["admin","teacher"].includes(user.role)&&!await canManageUsers(env,user))return json({error:"Staff access required"},403);const b=await body(req);if(user.role==="teacher"&&b?.role!=="student")return json({error:"Teachers may create student accounts only"},403);if(!b?.username||typeof b.username!=="string"||b.username.trim().length>120||!b.full_name||typeof b.full_name!=="string"||b.full_name.trim().length>160||!b.password||typeof b.password!=="string"||b.password.length<12||b.password.length>256||!["student","teacher"].includes(b.role)||String(b.email||"").length>254||String(b.grade||"").length>40||String(b.section||"").length>40||b.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email))return json({error:"Valid account fields and a 12–256 character password are required"},400);const id=uid();try{await env.DB.prepare("INSERT INTO users(id,username,full_name,email,role,grade,section,password_hash) VALUES(?,?,?,?,?,?,?,?)").bind(id,b.username.trim(),b.full_name.trim(),String(b.email||"").trim()||null,b.role,String(b.grade||"").trim()||null,String(b.section||"").trim()||null,await pwHash(b.password)).run()}catch{return json({error:"Username or email already exists"},409)}await audit(env,user,"user_created",id);return json({created:true,id},201)}
 // Reusable question bank: authors create drafts; a different reviewer must approve before exam use.
 if(u.pathname==="/api/admin/question-bank"&&["GET","POST"].includes(req.method)){
- if(!await canManageExams(env,user))return json({error:"Examination administrator access required"},403);
+ const managesExams=await canManageExams(env,user),developsQuestions=await canDevelopQuestions(env,user);
+ if(!managesExams&&!developsQuestions)return json({error:"Question developer or examination administrator access required"},403);
  if(req.method==="GET"){
   const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50)),offset=Math.max(0,Number(u.searchParams.get("offset"))||0);
   const filters=[],values=[];
-  if(user.role==="teacher"){filters.push("(q.created_by=? OR q.status='approved')");values.push(user.id)}
+  if(user.role==="teacher"){filters.push("(q.created_by=? OR q.status='approved')");values.push(user.id)}else if(developsQuestions&&!managesExams){filters.push("q.created_by=?");values.push(user.id)}
   for(const [key,col,max] of [["subject","q.subject",120],["grade","q.grade",40],["topic","q.topic",160],["status","q.status",30],["question_type","q.question_type",30]]){
    const value=u.searchParams.get(key);if(value){if(value.length>max)return json({error:"Invalid "+key+" filter"},400);filters.push(col+"=?");values.push(value)}
   }
