@@ -31,3 +31,12 @@ assert.ok(bankStart >= 0 && bankEnd > bankStart, "Question bank route must exist
 const bank = worker.slice(bankStart, bankEnd);
 assert.match(bank, /developsQuestions&&!managesExams/, "Scoped question developers must only see their own drafts");
 assert.match(bank, /if\(!managesExams&&!developsQuestions\)/, "Question bank must deny unassigned roles");
+
+const scopedHelperStart = worker.indexOf("async function canDevelopQuestionForGrade");
+const scopedHelperEnd = worker.indexOf("async function canManageUsers", scopedHelperStart);
+assert.ok(scopedHelperStart >= 0 && scopedHelperEnd > scopedHelperStart, "Grade-scoped authoring guard must exist");
+const scopedHelper = worker.slice(scopedHelperStart, scopedHelperEnd);
+assert.match(scopedHelper, /canManageExams/, "Exam managers must retain authoring access");
+assert.match(scopedHelper, /String\(grade\)!==String\(user\.grade\)/, "Grade/section developers must not author for another grade");
+assert.match(scopedHelper, /test_developer.*school/s, "School-wide developers may author across grades");
+assert.match(worker.slice(bankStart, bankEnd), /canDevelopQuestionForGrade\(env,user,grade\)/, "Question creation must enforce the assigned grade scope");
