@@ -60,6 +60,44 @@ for (const role of roles) {
   });
 }
 
+// AAU-inspired operational roles are separate scoped assignments, not legacy user roles.
+// These accounts must be pre-provisioned in isolated staging with only the named assignment.
+const operationalRoles = [
+  { code: "portal_manager", key: "PORTAL_MANAGER", allowed: ["/api/admin/users"], denied: ["/api/proctor/exams", "/api/admin/appeals"] },
+  { code: "test_admin", key: "TEST_ADMIN", allowed: ["/api/admin/question-bank", "/api/admin/appeals"], denied: ["/api/admin/users", "/api/proctor/exams"] },
+  { code: "test_center_coordinator", key: "TEST_CENTER_COORDINATOR", allowed: ["/api/proctor/exams"], denied: ["/api/admin/users", "/api/admin/appeals"] },
+  { code: "supervisor", key: "SUPERVISOR", allowed: ["/api/proctor/exams"], denied: ["/api/admin/users", "/api/admin/appeals"] },
+  { code: "technology_monitor", key: "TECHNOLOGY_MONITOR", allowed: ["/api/proctor/exams", "/api/operations/access"], denied: ["/api/admin/users", "/api/admin/appeals"] }
+];
+
+for (const role of operationalRoles) {
+  test(`operational assignment ${role.code}: scoped access and least privilege`, async ({ request, baseURL }) => {
+    const username = process.env[`K23_E2E_${role.key}_USERNAME`];
+    const password = process.env[`K23_E2E_${role.key}_PASSWORD`];
+    test.skip(!username || !password, `Set staging-only K23_E2E_${role.key}_USERNAME and PASSWORD secrets.`);
+    const login = await request.post(`${baseURL}/api/auth/login`, {
+      headers: { Origin: baseURL }, data: { username, password }
+    });
+    expect(login.status(), `${role.code} account login must succeed`).toBe(200);
+    const access = await request.get(`${baseURL}/api/operations/access`);
+    expect(access.status()).toBe(200);
+    const assignments = (await access.json()).roles || [];
+    expect(assignments.some(item => item.role_code === role.code && item.active !== 0),
+      `account must have the ${role.code} assignment`).toBeTruthy();
+    for (const path of role.allowed) {
+      const response = await request.get(`${baseURL}${path}`);
+      expect(response.status(), `${role.code} should access ${path}`).toBe(200);
+    }
+    for (const path of role.denied) {
+      const response = await request.get(`${baseURL}${path}`);
+      expect([401, 403, 404], `${role.code} must not access ${path}`).toContain(response.status());
+    }
+    const logout = await request.post(`${baseURL}/api/auth/logout`, { headers: { Origin: baseURL } });
+    expect(logout.status()).toBe(200);
+    expect((await request.get(`${baseURL}/api/auth/me`)).status()).toBe(401);
+  });
+}
+
 test("guardian: separate guardian session, linked wards and logout", async ({ request, baseURL }) => {
   const username = process.env.K23_E2E_GUARDIAN_USERNAME;
   const password = process.env.K23_E2E_GUARDIAN_PASSWORD;
