@@ -587,6 +587,13 @@ if(sessionControl){
   const b=await body(req),actions=["unlock","pause","lock","close"];
   if(!b||!actions.includes(b.action)||String(b.note||"").length>500)return json({error:"A valid session action and optional short note are required"},400);
   if(b.action==="unlock"&&exam.status!=="published")return json({error:"Only a published examination can be unlocked"},409);
+  const examPolicy=await env.DB.prepare("SELECT session_unlock_required FROM exams WHERE id=?").bind(examId).first();
+  if(b.action==="unlock"&&examPolicy?.session_unlock_required){
+   const readiness=await env.DB.prepare("SELECT status,checklist_json FROM exam_site_readiness WHERE exam_id=?").bind(examId).first();
+   let checks={};try{checks=readiness?JSON.parse(readiness.checklist_json):{}}catch{}
+   const required=["candidate_roster","identity_process","devices_power","network_connectivity","accessibility_support","invigilation_staff","emergency_contact","trial_run"];
+   if(!readiness||readiness.status!=="ready"||required.some(k=>checks[k]!==true))return json({error:"Complete and save all eight exam-site readiness checks before unlocking this examination."},409);
+  }
   const status={unlock:"open",pause:"paused",lock:"locked",close:"closed"}[b.action],now=Math.floor(Date.now()/1000);
   await env.DB.prepare("INSERT INTO exam_session_controls(exam_id,status,changed_by,changed_at,note) VALUES(?,?,?,?,?) ON CONFLICT(exam_id) DO UPDATE SET status=excluded.status,changed_by=excluded.changed_by,changed_at=excluded.changed_at,note=excluded.note").bind(examId,status,user.id,now,String(b.note||"").trim()).run();
   await audit(env,user,"exam_session_"+status,examId);
