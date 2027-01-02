@@ -1,0 +1,57 @@
+name: K23 staging browser E2E and accessibility
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k23-staging-browser-e2e
+  cancel-in-progress: false
+
+jobs:
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: feature/tms-platform
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium and operating system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Verify staging health before browser tests
+        env:
+          K23_E2E_URL: https://kefitegna23-preparatory-school-staging.cher8296.workers.dev
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error "$K23_E2E_URL/api/health" | grep -q '"status":"ok'
+      - name: Run browser E2E, responsive and axe accessibility checks
+        env:
+          K23_E2E_URL: https://kefitegna23-preparatory-school-staging.cher8296.workers.dev
+          K23_E2E_ADMIN_USERNAME: ${{ secrets.K23_E2E_ADMIN_USERNAME }}
+          K23_E2E_ADMIN_PASSWORD: ${{ secrets.K23_E2E_ADMIN_PASSWORD }}
+          K23_E2E_STUDENT_USERNAME: ${{ secrets.K23_E2E_STUDENT_USERNAME }}
+          K23_E2E_STUDENT_PASSWORD: ${{ secrets.K23_E2E_STUDENT_PASSWORD }}
+          K23_E2E_TEACHER_USERNAME: ${{ secrets.K23_E2E_TEACHER_USERNAME }}
+          K23_E2E_TEACHER_PASSWORD: ${{ secrets.K23_E2E_TEACHER_PASSWORD }}
+          K23_E2E_PROCTOR_USERNAME: ${{ secrets.K23_E2E_PROCTOR_USERNAME }}
+          K23_E2E_PROCTOR_PASSWORD: ${{ secrets.K23_E2E_PROCTOR_PASSWORD }}
+          K23_E2E_GUARDIAN_USERNAME: ${{ secrets.K23_E2E_GUARDIAN_USERNAME }}
+          K23_E2E_GUARDIAN_PASSWORD: ${{ secrets.K23_E2E_GUARDIAN_PASSWORD }}
+        run: npx playwright test
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: k23-staging-playwright-${{ github.run_id }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+          if-no-files-found: ignore

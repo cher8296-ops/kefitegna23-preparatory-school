@@ -1,0 +1,36 @@
+name: Validate K23 TSM
+
+on:
+  push:
+    branches: [main, feature/tms-platform]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check worker/index.js
+          node --check public/portal.js
+          node --check scripts/load-test.mjs
+          node --test tests/*.test.mjs
+      - name: Check patch whitespace
+        run: git diff --check
+      - name: Apply all D1 migrations to a clean SQLite database
+        run: |
+          set -euo pipefail
+          db="$(mktemp)"
+          for migration in migrations/*.sql; do
+            echo "Applying $migration"
+            sqlite3 "$db" ".read $migration"
+          done
+          sqlite3 "$db" "PRAGMA foreign_key_check;"
+          sqlite3 "$db" "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"

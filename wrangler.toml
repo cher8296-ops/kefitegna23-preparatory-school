@@ -1,0 +1,24 @@
+name = "kefitegna23-preparatory-school"
+main = "worker/index.js"
+compatibility_date = "2026-12-27"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kefitegna23-tms"
+database_id = "62ebea71-3ef5-4739-a02e-03636e9a05da"
+migrations_dir = "migrations"
+
+[vars]
+SESSION_DAYS = "1"
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["* * * * *"]
+
