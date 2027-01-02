@@ -5,7 +5,7 @@
 
 ## 1. Purpose and decision principles
 
-K23 TSM is the trilingual (Afaan Oromoo, English, Amharic) digital school platform for Kefitegna23 Preparatory School. This blueprint translates publicly documented AAU assessment and student-service workflows into a school-scale, Cloudflare-first architecture.
+K23 TSM is the trilingual (Afaan Oromoo, English, Amharic) digital school platform for Kefitegna23 International School. This blueprint translates publicly documented AAU assessment and student-service workflows into a school-scale, Cloudflare-first architecture.
 
 Priorities, in order:
 1. Student safety, privacy, authorization and assessment integrity.
