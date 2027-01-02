@@ -167,3 +167,46 @@ The feature branch now includes original K23 components based on public AAU port
 **Verification:** GitHub Actions run [52928254727](https://github.com/cher8296-ops/kefitegna23-preparatory-school/actions/runs/52928254727) passed syntax, source tests, whitespace and all SQLite migrations at commit `8d81742bd3e3acfa6991b4e04375fb0b5c29e484`. The guardian page and public nav link were added after that commit, and need a new CI pass.
 
 **Not complete / release blockers:** admission document binary uploads and malware scanning (no storage binding is configured); resource upload/download and staff resource management; authenticated guardian account recovery and multi-ward linking UI; guardian consent/legal review; full CRUD for CMS events/pages/resources; Ethiopian-calendar date picker; real browser E2E; server-side PDF with Ethiopic font embedding; restore drill; staging 300/550/1000-user load tests; accessibility/mobile and security review. Existing XLSX generation/import and browser print-to-PDF are not equivalent to a tested native server PDF pipeline. No production deployment or PR merge has been performed.
+
+
+## Repository audit update — 2 January 2027
+
+This update is based on a direct read of the current feature-branch source, migrations, Playwright tests, staging workflow and GitHub Actions metadata. It distinguishes source-code presence from successful runtime verification.
+
+### AAU public evidence boundary
+- The public TMS entry page exposes the service name and sign-in entry point; it does not disclose authenticated candidate, proctor or administrator functions to anonymous visitors.
+- The public Student Portal exposes guest-facing workflows such as online exam information, exam schedule, exam ticket, testing status/results, test-taker registration and admission-related services.
+- The public DLA guidance and information booklet describe a broader operational workflow: candidate preparation and identity checks, instructions, timed test delivery, question navigation and answer saving, test-centre roles, accessibility/accommodations, assessment quality and post-test analysis.
+- These public materials support workflow-level benchmarking only. They do not establish AAU's complete internal permissions matrix, API design, database schema, security implementation or private operational procedures.
+
+### Source-level findings requiring correction or explicit acceptance
+1. **Operational roles are not all covered by the previous E2E suite.** The database permits portal_manager, test_admin, test_center_coordinator, supervisor, proctor, technology_monitor and test_developer assignments. The prior role test exercised only legacy student/teacher/admin/proctor and guardian accounts. Dedicated test cases have now been added for portal manager, test administrator, test-centre coordinator, supervisor and technology monitor. These cases require staging-only accounts with narrowly scoped role assignments; absent credentials cause explicit Playwright skips, not passes.
+2. **test_developer has no clearly evidenced route-level authorization contract.** It must not be silently treated as teacher or test_admin. Define its allowed actions and scope before granting it permissions; add positive and negative tests.
+3. **The current operational-role tests check the assignment and selected route access, but do not yet prove cross-exam, cross-grade, cross-section or cross-venue isolation.** Add two distinct exam/grade/section fixtures and assert that a staff member cannot list, view, modify or check in candidates outside the assigned scope.
+4. **Teacher privileges need a documented school policy.** Current helper logic treats legacy teacher as able to manage examinations, and attendance/timetable endpoints give teachers access constrained by timetable assignment. Confirm this matches school governance; test teachers cannot manage another teacher's exam, roster, attendance or timetable.
+5. **Exam integrity needs end-to-end evidence, not just source presence.** Test published-version changes invalidate old instruction acknowledgements; start requires current eligibility and session state; saved answers survive refresh/network loss; duplicate submissions are idempotent; expiry finalization is race-safe; results remain hidden until the configured release condition; appeals require independent review and immutable audit history.
+6. **Guardian access needs data-boundary tests.** Verify guardian A cannot enumerate or read guardian B's wards, and that can_view_attendance / can_view_results flags are independently enforced after consent revocation. Test multi-ward linking and guardian recovery only with synthetic records.
+7. **Public admissions and tracking need privacy tests.** Check access-code entropy, rate limiting, non-enumeration, consent record, document ownership and safe error messages. The current public application record includes personal contact fields; minimize them, restrict staff views and define retention/deletion before production use.
+8. **D1-backed file storage is a free-first fallback, not an R2-equivalent document service.** Verify object-size limits, per-file and aggregate quotas, transactional chunk cleanup, authorization on downloads, MIME sniffing, malware review, backup/restore and cost/performance at realistic school usage. Do not upload real identity documents until retention, access and incident procedures are approved.
+9. **PDF generation retrieves an Ethiopic font at runtime from a pinned external raw GitHub URL.** Validate deterministic availability, font licensing, timeout/size limits, offline failure behavior, Amharic/Afaan Oromoo glyph coverage, selectable text and cross-viewer rendering. Prefer vendoring a legally redistributable pinned font if the license and repository policy permit.
+10. **Staging workflow is configured to pass secrets for legacy roles, but the new operational roles also need secret wiring and provisioned least-privilege test accounts.** This workflow wiring has now been extended for the five operational roles. The workflow must not treat skipped role tests as passed coverage.
+11. **A passing validation workflow is not a completed staging release gate.** The latest source change has triggered fresh validation and isolated staging runs; wait for their actual conclusions and inspect artifacts before claiming runtime E2E success. A queued/in-progress workflow is not a pass.
+12. **Backup workflow configuration is not a restore drill.** Verify a backup artifact's checksum, restore into a disposable isolated D1 database, compare schema and row counts, run application smoke tests, document RPO/RTO, and prove production D1 is never the restore target.
+13. **The staging load test must model realistic exam behavior.** Include synchronized start bursts, question reads, autosave writes, submissions, result-release queries and D1 contention. Run only against staging with synthetic data and an approved spend/usage ceiling.
+
+### Code changes made from this audit
+- Extended e2e/role-authorization.spec.mjs with dedicated least-privilege checks for the five operational roles listed above. Commit: 28f3d31b35a156f2c41996f95a294f96fd882377.
+- Extended .github/workflows/deploy-cloudflare-staging.yml to pass the corresponding five staging-only credential pairs into Playwright. Commit: 050cbfbcd089e10a955d1801e05ca755bdc116d5.
+- The changes are on feature/tms-platform, not merged to main, and not deployed to production. CI and staging workflows were triggered for these commits; their queued/in-progress state must not be reported as a completed pass.
+- The new role tests require accounts provisioned in isolated staging with exact scopes. No credentials were created, no private user records were read, and no production account or deployment was changed.
+
+### Release gate additions
+- [ ] Provision five synthetic staging accounts with exact scoped assignments; verify none of the operational-role tests are skipped.
+- [ ] Add and pass test_developer authorization contract or remove/deprecate the unused role safely.
+- [ ] Add cross-scope negative tests for exam, grade, section, venue and candidate access.
+- [ ] Add guardian cross-account and consent-revocation tests.
+- [ ] Add exam instruction-version, resume, duplicate-submit, expiry-race, result-release and independent-appeal tests.
+- [ ] Complete a disposable-D1 restore drill and record RPO/RTO evidence.
+- [ ] Complete 300/550/1000 synthetic-user staging load profiles under a defined Cloudflare usage ceiling.
+- [ ] Complete PDF font/offline/real-viewer checks and file upload/download security review.
+- [ ] Complete independent security, privacy, mobile and assistive-technology reviews before any high-stakes live exam.
