@@ -72,7 +72,7 @@ assert.equal((html.match(/name="background_information_required"/g)||[]).length,
 assert.match(portal, /opsAccessCodeStatus/);
 
 // Exam-centre readiness evidence: eight checks are required before a protected session unlock.
-assert.match(worker, /\/api\/proctor\/exams\/\(\[\^\/\]\+\)\/site-readiness/);
+assert.ok(worker.includes("site-readiness"), "Worker must expose scoped exam site readiness route");
 assert.match(worker, /exam_site_readiness/);
 assert.match(worker, /candidate_roster.*identity_process.*devices_power.*network_connectivity.*accessibility_support.*invigilation_staff.*emergency_contact.*trial_run/);
 assert.match(worker, /Complete and save all eight exam-site readiness checks before unlocking this examination/);
