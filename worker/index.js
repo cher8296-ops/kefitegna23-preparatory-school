@@ -553,6 +553,25 @@ if(u.pathname==="/api/proctor/exams"&&req.method==="GET"){
  const r=await env.DB.prepare("SELECT DISTINCT e.id,e.title,e.subject,e.grade,e.status,e.opens_at,e.closes_at FROM exams e WHERE ("+clauses.join(" OR ")+") ORDER BY e.opens_at DESC LIMIT 100").bind(...values).all();
  return json({exams:r.results});
 }
+const siteReadiness=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/site-readiness$/);
+if(siteReadiness&&["GET","POST"].includes(req.method)){
+ const examId=siteReadiness[1],exam=await env.DB.prepare("SELECT id,title,status FROM exams WHERE id=?").bind(examId).first();
+ if(!exam)return json({error:"Examination not found"},404);
+ const permitted=user.role==="admin"||await hasAssignedRole(env,user,"technology_monitor","school",null)||await hasAssignedRole(env,user,"test_center_coordinator","school",null)||await hasAssignedRole(env,user,"supervisor","school",null)||await hasAssignedRole(env,user,"technology_monitor","exam",examId)||await hasAssignedRole(env,user,"test_center_coordinator","exam",examId)||await hasAssignedRole(env,user,"supervisor","exam",examId);
+ if(!permitted)return json({error:"Assigned exam-site readiness role required"},403);
+ if(req.method==="GET"){
+  const row=await env.DB.prepare("SELECT room_name,checklist_json,status,notes,checked_by,checked_at FROM exam_site_readiness WHERE exam_id=?").bind(examId).first();
+  let checklist={};try{checklist=row?JSON.parse(row.checklist_json):{}}catch{}
+  return json({exam_id:examId,exam_title:exam.title,status:row?.status||"incomplete",room_name:row?.room_name||"",checklist,notes:row?.notes||"",checked_at:row?.checked_at||null});
+ }
+ if(exam.status!=="published")return json({error:"Readiness can only be recorded for a published examination"},409);
+ const b=await body(req),keys=["candidate_roster","identity_process","devices_power","network_connectivity","accessibility_support","invigilation_staff","emergency_contact","trial_run"];
+ if(!b||typeof b.room_name!=="string"||!b.room_name.trim()||b.room_name.length>160||!b.checklist||typeof b.checklist!=="object"||Array.isArray(b.checklist)||keys.some(k=>typeof b.checklist[k]!=="boolean")||typeof b.notes!=="string"||b.notes.length>1500)return json({error:"Provide a room name, all eight readiness checks and notes up to 1,500 characters"},400);
+ const ready=keys.every(k=>b.checklist[k]===true),now=Math.floor(Date.now()/1000),id=uid(),status=ready?"ready":"incomplete";
+ await env.DB.prepare("INSERT INTO exam_site_readiness(id,exam_id,room_name,checklist_json,status,notes,checked_by,checked_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(exam_id) DO UPDATE SET room_name=excluded.room_name,checklist_json=excluded.checklist_json,status=excluded.status,notes=excluded.notes,checked_by=excluded.checked_by,checked_at=excluded.checked_at").bind(id,examId,b.room_name.trim(),JSON.stringify(Object.fromEntries(keys.map(k=>[k,b.checklist[k]]))),status,b.notes.trim(),user.id,now).run();
+ await audit(env,user,"exam_site_readiness_"+status,examId);
+ return json({saved:true,status,checked_at:now,completed:keys.filter(k=>b.checklist[k]).length,total:keys.length},201);
+}
 const sessionControl=u.pathname.match(/^\/api\/proctor\/exams\/([^/]+)\/session-control$/);
 if(sessionControl){
  const examId=sessionControl[1],exam=await env.DB.prepare("SELECT id,status FROM exams WHERE id=?").bind(examId).first();
