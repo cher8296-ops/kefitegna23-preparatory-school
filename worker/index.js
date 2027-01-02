@@ -916,19 +916,22 @@ if(appealAttempt&&req.method==="POST"){
  try{const id=uid();await env.DB.prepare("INSERT INTO exam_appeals(id,attempt_id,student_id,reason,submitted_at) VALUES(?,?,?,?,?)").bind(id,a.id,user.id,reason,Math.floor(Date.now()/1000)).run();await audit(env,user,"exam_appeal_submitted",id);return json({submitted:true,id},201)}catch{return json({error:"An appeal already exists for this attempt"},409)}
 }
 if(u.pathname==="/api/admin/appeals"&&req.method==="GET"){
- if(user.role!=="admin"&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Independent assessment reviewer access required"},403);
  const schoolAdmin=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null);
- const sql=schoolAdmin?"SELECT ap.*,u.full_name,u.username,e.title exam_title,a.score,a.max_score FROM exam_appeals ap JOIN users u ON u.id=ap.student_id JOIN attempts a ON a.id=ap.attempt_id JOIN exams e ON e.id=a.exam_id ORDER BY ap.submitted_at DESC LIMIT 200":"SELECT ap.*,u.full_name,u.username,e.title exam_title,a.score,a.max_score FROM exam_appeals ap JOIN users u ON u.id=ap.student_id JOIN attempts a ON a.id=ap.attempt_id JOIN exams e ON e.id=a.exam_id WHERE e.created_by=? ORDER BY ap.submitted_at DESC LIMIT 200";
- const r=schoolAdmin?await env.DB.prepare(sql).all():await env.DB.prepare(sql).bind(user.id).all();return json({appeals:r.results});
+ const scoped=schoolAdmin?{results:[]}:await env.DB.prepare("SELECT scope_id FROM role_assignments WHERE user_id=? AND role_code='test_admin' AND scope_type='exam' AND active=1").bind(user.id).all();
+ if(!schoolAdmin&&!scoped.results.length)return json({error:"Independent assessment reviewer access required"},403);
+ const base="SELECT ap.*,u.full_name,u.username,e.title exam_title,a.score,a.max_score FROM exam_appeals ap JOIN users u ON u.id=ap.student_id JOIN attempts a ON a.id=ap.attempt_id JOIN exams e ON e.id=a.exam_id";
+ const r=schoolAdmin?await env.DB.prepare(base+" ORDER BY ap.submitted_at DESC LIMIT 200").all():await env.DB.prepare(base+" WHERE e.id IN ("+scoped.results.map(()=>"?").join(",")+") ORDER BY ap.submitted_at DESC LIMIT 200").bind(...scoped.results.map(x=>x.scope_id)).all();
+ return json({appeals:r.results});
 }
 const appealReview=u.pathname.match(/^\/api\/admin\/appeals\/([^/]+)\/review$/);
 if(appealReview&&req.method==="POST"){
- if(user.role!=="admin"&&!await hasAssignedRole(env,user,"test_admin","school",null))return json({error:"Independent assessment reviewer access required"},403);
  const b=await body(req),allowed=["under_review","upheld","rejected","closed"];if(!allowed.includes(b?.status))return json({error:"Invalid appeal decision"},400);
- const ap=await env.DB.prepare("SELECT ap.id,e.created_by FROM exam_appeals ap JOIN attempts a ON a.id=ap.attempt_id JOIN exams e ON e.id=a.exam_id WHERE ap.id=?").bind(appealReview[1]).first();if(!ap)return json({error:"Appeal not found"},404);
- const schoolAdmin=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null);if(!schoolAdmin&&ap.created_by!==user.id)return json({error:"You may only review appeals for your own examinations"},403);
- const oldAppeal=await env.DB.prepare("SELECT status FROM exam_appeals WHERE id=?").bind(ap.id).first();
- const result=await env.DB.prepare("UPDATE exam_appeals SET status=?,reviewer_id=?,decision=?,reviewed_at=? WHERE id=? AND status IN ('submitted','under_review')").bind(b.status,user.id,String(b.decision||"").slice(0,3000),Math.floor(Date.now()/1000),ap.id).run();
+ const ap=await env.DB.prepare("SELECT ap.id,e.id exam_id,e.created_by FROM exam_appeals ap JOIN attempts a ON a.id=ap.attempt_id JOIN exams e ON e.id=a.exam_id WHERE ap.id=?").bind(appealReview[1]).first();
+ if(!ap)return json({error:"Appeal not found"},404);
+ const independentReviewer=user.role==="admin"||await hasAssignedRole(env,user,"test_admin","school",null)||await hasAssignedRole(env,user,"test_admin","exam",ap.exam_id);
+ if(!independentReviewer)return json({error:"Independent assessment reviewer access required"},403);
+ if(user.id===ap.created_by)return json({error:"An examination author cannot review an appeal for their own examination"},403);
+ const result=await env.DB.prepare("UPDATE exam_appeals SET status=?,reviewer_id=?,decision=?,reviewed_at=? WHERE id=? AND status IN ('submitted','under_review')").bind(b.status,user.id,String(b.decision||"").trim().slice(0,3000),Math.floor(Date.now()/1000),ap.id).run();
  if(!result.meta.changes)return json({error:"Appeal is already finalized"},409);
  await audit(env,user,"exam_appeal_"+b.status,ap.id);return json({updated:true,status:b.status});
 }
