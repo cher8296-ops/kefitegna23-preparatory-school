@@ -34,3 +34,8 @@ assert.match(worker, /question_order_json/);
 assert.match(integrityMigration, /content_checksum TEXT/);
 assert.match(worker, /assessmentContentChecksum/);
 assert.match(worker, /Independent approval for the current, unchanged examination content/);
+
+// Appeal decisions must be made by an independent reviewer, never by the exam author.
+assert.match(worker, /An examination author cannot review an appeal for their own examination/);
+assert.match(worker, /hasAssignedRole\(env,user,"test_admin","exam",ap\.exam_id\)/);
+assert.match(worker, /scope_type='exam' AND active=1/);
