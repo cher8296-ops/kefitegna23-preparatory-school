@@ -553,6 +553,22 @@ async function loadOperationalExams(){
  catch(e){$("opsCandidates").textContent=e.message}
 }
 $("opsRefreshExams").onclick=loadOperationalExams;
+async function loadSiteReadiness(){
+ const exam=$("opsExamSelect").value,msg=$("siteReadinessStatus");if(!exam){msg.textContent="Choose an examination first.";return}
+ msg.textContent="Loading exam-site readiness…";
+ try{const d=await api("/proctor/exams/"+encodeURIComponent(exam)+"/site-readiness");$("siteReadinessRoom").value=d.room_name||"";$("siteReadinessNotes").value=d.notes||"";document.querySelectorAll("[data-readiness]").forEach(x=>x.checked=d.checklist?.[x.dataset.readiness]===true);msg.textContent="Saved status: "+d.status+" · "+Object.values(d.checklist||{}).filter(Boolean).length+"/8 checks complete."}
+ catch(e){msg.textContent=e.message}
+}
+async function saveSiteReadiness(){
+ const exam=$("opsExamSelect").value,msg=$("siteReadinessStatus");if(!exam){msg.textContent="Choose an examination first.";return}
+ const checklist={};document.querySelectorAll("[data-readiness]").forEach(x=>checklist[x.dataset.readiness]=x.checked);
+ const body={room_name:$("siteReadinessRoom").value,notes:$("siteReadinessNotes").value,checklist};
+ msg.textContent="Saving readiness evidence…";
+ try{const d=await api("/proctor/exams/"+encodeURIComponent(exam)+"/site-readiness",{method:"POST",body:JSON.stringify(body)});msg.textContent="Readiness "+d.status+" · "+d.completed+"/"+d.total+" checks complete. Recorded by your signed-in account.";await refreshSessionControl()}
+ catch(e){msg.textContent=e.message}
+}
+$("siteReadinessLoad").onclick=loadSiteReadiness;
+$("siteReadinessSave").onclick=saveSiteReadiness;
 async function refreshSessionControl(){const id=$("opsExamSelect").value;if(!id){$("opsSessionStatus").textContent="Choose an examination first.";return}try{const d=await api("/proctor/exams/"+encodeURIComponent(id)+"/session-control");$("opsSessionStatus").textContent="Session: "+d.status+(d.note?" · "+d.note:"")}catch(e){$("opsSessionStatus").textContent=e.message}}
 async function setSessionControl(action){const id=$("opsExamSelect").value;if(!id){$("opsSessionStatus").textContent="Choose an examination first.";return}try{const d=await api("/proctor/exams/"+encodeURIComponent(id)+"/session-control",{method:"POST",body:JSON.stringify({action})});$("opsSessionStatus").textContent="Session: "+d.status}catch(e){$("opsSessionStatus").textContent=e.message}}
 $("opsUnlockSession").onclick=()=>setSessionControl("unlock");$("opsPauseSession").onclick=()=>setSessionControl("pause");$("opsLockSession").onclick=()=>setSessionControl("lock");$("opsCloseSession").onclick=()=>setSessionControl("close");$("opsExamSelect").addEventListener("change",refreshSessionControl);
