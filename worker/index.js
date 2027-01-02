@@ -114,6 +114,14 @@ async function canDevelopQuestions(env,user){
  if(user.grade&&user.section&&await hasAssignedRole(env,user,"test_developer","section",user.grade+":"+user.section))return true;
  return false;
 }
+async function canDevelopQuestionForGrade(env,user,grade){
+ if(["admin","teacher"].includes(user.role)||await canManageExams(env,user))return true;
+ if(await hasAssignedRole(env,user,"test_developer","school",null))return true;
+ if(!grade||!user.grade||String(grade)!==String(user.grade))return false;
+ if(await hasAssignedRole(env,user,"test_developer","grade",user.grade))return true;
+ if(user.section&&await hasAssignedRole(env,user,"test_developer","section",user.grade+":"+user.section))return true;
+ return false;
+}
 async function canManageUsers(env,user){
  return user.role==="admin"||await hasAssignedRole(env,user,"portal_manager","school",null);
 }
@@ -792,6 +800,7 @@ if(u.pathname==="/api/admin/question-bank"&&["GET","POST"].includes(req.method))
  }
  const b=await body(req),types=["mcq","true_false","short_answer","fill_blank","matching"],levels=["remember","understand","apply","analyze","evaluate","create"],difficulties=["easy","medium","hard"];
  const subject=String(b?.subject||"").trim(),grade=String(b?.grade||"").trim(),prompt=String(b?.prompt||"").trim(),type=b?.question_type,points=Number(b?.points);
+ if(!await canDevelopQuestionForGrade(env,user,grade))return json({error:"Your test-developer assignment does not cover this grade."},403);
  if(!subject||subject.length>120||!grade||grade.length>40||!prompt||prompt.length>5000||!types.includes(type)||!Number.isFinite(points)||points<=0||points>1000)return json({error:"Subject, grade, question text, supported question type and points (0–1000) are required"},400);
  let options=null,answer=String(b.correct_answer??"").trim();
  if(type==="mcq"){
