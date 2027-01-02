@@ -16,3 +16,18 @@ assert.match(login, /Retry-After/, "Throttled responses must include Retry-After
 assert.doesNotMatch(login, /digest\(String\(b\.username\)\.trim\(\)\.toLowerCase\(\)\)/, "Do not globally lock an account using username alone");
 assert.match(login, /DELETE FROM login_attempts WHERE login_key=\?/,
   "Successful login must clear the account/IP failure bucket");
+
+const developerStart = worker.indexOf("async function canDevelopQuestions");
+const developerEnd = worker.indexOf("async function canManageUsers", developerStart);
+assert.ok(developerStart >= 0 && developerEnd > developerStart, "Scoped test developer permission helper must exist");
+const developer = worker.slice(developerStart, developerEnd);
+assert.match(developer, /test_developer/, "Question authoring must recognize the AAU-inspired test developer role");
+assert.match(developer, /"school"/, "School-scoped question developer assignment must be supported");
+assert.match(developer, /"grade"/, "Grade-scoped question developer assignment must be supported");
+assert.match(developer, /"section"/, "Section-scoped question developer assignment must be supported");
+const bankStart = worker.indexOf('if(u.pathname==="/api/admin/question-bank"');
+const bankEnd = worker.indexOf("const bankReview=", bankStart);
+assert.ok(bankStart >= 0 && bankEnd > bankStart, "Question bank route must exist");
+const bank = worker.slice(bankStart, bankEnd);
+assert.match(bank, /developsQuestions&&!managesExams/, "Scoped question developers must only see their own drafts");
+assert.match(bank, /if\(!managesExams&&!developsQuestions\)/, "Question bank must deny unassigned roles");
