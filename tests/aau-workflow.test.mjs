@@ -78,5 +78,7 @@ assert.match(worker, /candidate_roster.*identity_process.*devices_power.*network
 assert.match(worker, /Complete and save all eight exam-site readiness checks before unlocking this examination/);
 assert.match(portal, /siteReadinessLoad/);
 assert.match(portal, /siteReadinessSave/);
-assert.match(portal, /trial_run/);
+assert.match(html, /data-readiness="trial_run"/);
 assert.match(html, /id="siteReadinessPanel"/);
+assert.match(portal, /loadSiteReadiness/);
+assert.match(portal, /saveSiteReadiness/);
